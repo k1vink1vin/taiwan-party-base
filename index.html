@@ -3,57 +3,70 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>台灣政黨基本盤</title>
-<meta name="description" content="各縣市歷屆總統與縣市長選舉，各政黨得票數與佔選舉人數比例，資料來源：中選會選舉資料庫。">
+<title>台灣選舉分析資料庫</title>
+<meta name="description" content="台灣選舉分析資料庫：中央選情（總統、立委不分區、立法院席次）與地方選情（縣市長、議會、各黨在地基本盤），資料來源：中選會選舉資料庫。">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="wrap">
-  <h1>台灣政黨基本盤</h1>
-  <p class="lede">各縣市歷屆<b>總統</b>、<b>立委不分區政黨票</b>與<b>縣市長</b>選舉，各政黨得票數與<b>佔選舉人數比例</b>。
-    「佔選舉人數」= 得票數 ÷ 有投票權的總人數（含沒去投票的人），比得票率更能看出一個政黨在當地<em>實際動員得到</em>的支持者規模。</p>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <div class="brand">
+      <h1>台灣選舉分析資料庫</h1>
+      <p class="lede">1996–2026 總統・立委・縣市長・議會｜得票數與<b>佔選舉人數比例</b>（得票 ÷ 全體有投票權的人）</p>
+    </div>
+    <nav class="tabs" id="tabs" aria-label="主要分頁"></nav>
+  </div>
 </header>
 
-<section class="wrap controls" aria-label="篩選">
-  <div class="ctl">
-    <span class="ctl-label">政黨／陣營</span>
-    <div class="seg" id="partySeg" role="radiogroup"></div>
-  </div>
-  <div class="ctl">
-    <span class="ctl-label">指標</span>
-    <div class="seg" id="metricSeg" role="radiogroup"></div>
-  </div>
-  <div class="ctl">
-    <span class="ctl-label">納入選舉</span>
-    <div class="presets" id="presets"></div>
-    <div class="chips" id="elecChips"></div>
-  </div>
-</section>
+<main class="wrap" id="main">
 
-<main class="wrap">
-  <section class="grid">
-    <div class="card map-card">
-      <div class="card-head">
-        <h2 id="mapTitle">基本盤地圖</h2>
-        <select id="mapStat" aria-label="地圖顯示"></select>
-      </div>
-      <div id="map" class="map"></div>
-      <div id="legend" class="legend"></div>
-    </div>
-    <div class="card detail-card">
-      <div class="card-head">
-        <h2 id="detailTitle">縣市趨勢</h2>
-        <select id="countySel" aria-label="選擇縣市"></select>
-      </div>
-      <div class="chart-opts" id="chartOpts"></div>
-      <div id="chart" class="chart"></div>
-      <p class="note">同一政黨的總統、縣市長得票串成同一條線（不含不分區），以點的形狀區分：● 總統　■ 縣市長。灰色虛線「未投票」= 沒去投票的選舉人比例。</p>
-    </div>
+  <!-- 中央：全國概況 -->
+  <section class="card" id="c-centralKpi" hidden>
+    <div class="card-head"><h2>全國概況</h2><span class="hint">最近一次中央選舉</span></div>
+    <div class="kpis" id="centralKpis"></div>
   </section>
 
-  <section class="card evo">
+  <!-- 地方：縣市選擇＋概況 -->
+  <section class="card" id="c-localHead" hidden>
     <div class="card-head">
-      <h2>選舉結果演變</h2>
+      <h2 class="local-title" id="localTitle">縣市</h2>
+      <span class="hint">選擇縣市</span>
+    </div>
+    <div class="county-chips" id="countyChips"></div>
+    <div class="kpis" id="localKpis"></div>
+  </section>
+
+  <!-- 地方：政黨實力表 -->
+  <section class="card" id="c-localBase" hidden>
+    <div class="card-head">
+      <h2 id="localBaseTitle">政黨實力表</h2>
+      <span class="hint">中央＋地方選舉合看</span>
+    </div>
+    <div class="table-scroll"><table id="baseTbl" class="base-tbl"></table></div>
+    <p class="note">每格上方＝佔選舉人數 %，下方＝得票數・年份。基本盤＝所選選舉中的最低值（逆風時仍會出來投給該黨的人）。納入哪些選舉可在下方「各縣市比較」調整。「—」＝未提名。</p>
+  </section>
+
+  <!-- 趨勢圖 -->
+  <section class="card" id="c-chartCard" hidden>
+    <div class="card-head">
+      <h2 id="detailTitle">趨勢</h2>
+      <div class="head-tools">
+        <select id="countySel" aria-label="選擇縣市"></select>
+        <button type="button" class="pill ghost" id="viewJump" hidden></button>
+      </div>
+    </div>
+    <div class="chart-opts">
+      <div class="seg" id="chartOpts" role="radiogroup"></div>
+      <div class="seg" id="chartMetric" role="radiogroup"></div>
+    </div>
+    <div id="chart" class="chart"></div>
+    <p class="note" id="chartNote"></p>
+  </section>
+
+  <!-- 選舉結果演變 -->
+  <section class="card evo" id="c-evo" hidden>
+    <div class="card-head">
+      <h2 id="evoTitle">選舉結果演變</h2>
       <div class="seg" id="evoType" role="radiogroup"></div>
     </div>
     <div class="evo-bar">
@@ -71,14 +84,15 @@
         <div id="evoTally"></div>
         <h3>全國得票</h3>
         <div id="evoVotes"></div>
-        <p class="note">顏色＝該縣市得票最高的政黨；顏色越深＝領先差距越大。總統選舉看的是該縣市誰得票最多。柯文哲、黃珊珊歸入民眾黨。</p>
+        <p class="note">顏色＝該縣市得票最高的政黨；顏色越深＝領先差距越大。總統、不分區看的是該縣市誰得票最多。柯文哲、黃珊珊歸入民眾黨。</p>
       </div>
     </div>
   </section>
 
-  <section class="card seats">
+  <!-- 席次 -->
+  <section class="card seats" id="c-seats" hidden>
     <div class="card-head">
-      <h2>議會／立法院席次</h2>
+      <h2 id="seatTitle">席次</h2>
       <div class="seg" id="seatBody" role="radiogroup"></div>
     </div>
     <div class="chips" id="seatYears"></div>
@@ -87,32 +101,73 @@
     <p class="note" id="seatNote"></p>
   </section>
 
-  <section class="card">
+  <!-- 各縣市比較：篩選＋地圖＋熱度表 -->
+  <section class="card" id="c-compare" hidden>
     <div class="card-head">
-      <h2 id="tableTitle">各縣市 × 各次選舉</h2>
-      <span class="hint">點欄位標題排序；點縣市看細節；點選舉欄位可顯示在地圖上</span>
+      <h2 id="tableTitle">各縣市比較</h2>
+      <span class="hint">點欄位標題排序；點縣市切換；點選舉欄位顯示在地圖上</span>
     </div>
-    <div class="table-scroll"><table id="tbl"></table></div>
-    <p class="note" id="tableNote"></p>
+    <div class="controls">
+      <div class="ctl">
+        <span class="ctl-label">政黨／陣營</span>
+        <div class="seg" id="partySeg" role="radiogroup"></div>
+      </div>
+      <div class="ctl">
+        <span class="ctl-label">指標</span>
+        <div class="seg" id="metricSeg" role="radiogroup"></div>
+      </div>
+      <div class="ctl">
+        <span class="ctl-label">納入選舉</span>
+        <div class="presets" id="presets"></div>
+        <div class="chips" id="elecChips"></div>
+      </div>
+    </div>
+    <div class="compare-grid">
+      <div class="map-col">
+        <div class="card-head sub">
+          <h3 id="mapTitle">基本盤地圖</h3>
+          <select id="mapStat" aria-label="地圖顯示"></select>
+        </div>
+        <div id="map" class="map"></div>
+        <div id="legend" class="legend"></div>
+      </div>
+      <div class="table-col">
+        <div class="table-scroll tall"><table id="tbl"></table></div>
+        <p class="note" id="tableNote"></p>
+      </div>
+    </div>
   </section>
 
-  <section class="card">
+  <!-- 候選人明細 -->
+  <section class="card" id="c-cands" hidden>
     <div class="card-head"><h2 id="candTitle">候選人明細</h2></div>
     <div class="table-scroll"><table id="candTbl" class="cand"></table></div>
   </section>
 
-  <section class="card about">
-    <h2>說明</h2>
+  <!-- 資料說明 -->
+  <section class="card about" id="c-about" hidden>
+    <h2>資料說明</h2>
+    <h3>怎麼用</h3>
+    <ul>
+      <li><b>中央選情</b>：總統、立委不分區政黨票、立法院席次的全國結果與趨勢，以及各縣市在中央選舉的表現比較。</li>
+      <li><b>地方選情</b>：選一個縣市，合看它的縣市長、議會、區域立委，以及中央選舉（總統、不分區）在當地的得票，判斷各黨在地基本盤。</li>
+      <li>網址會記住分頁、縣市與篩選條件，可以直接分享。</li>
+    </ul>
+    <h3>名詞與計算</h3>
+    <ul>
+      <li><b>佔選舉人數</b>：得票數 ÷ 選舉人數（含沒去投票的人），比得票率更能看出一個政黨實際動員到的支持者規模。</li>
+      <li><b>基本盤</b>：在所選的選舉中，該政黨「佔選舉人數比例」的<b>最低值</b>——逆風時仍然會出來投給它的人。另列中位數／最高值供參考。該黨未提名的選舉不納入（顯示「—」）。</li>
+      <li><b>陣營</b>：泛藍 = 國民黨＋親民黨＋新黨＋無黨團結聯盟；泛綠 = 民進黨＋台灣團結聯盟；泛民眾黨 = 民眾黨＋柯文哲（2014、2018 臺北市長，無黨籍）＋黃珊珊（2022 臺北市長，無黨籍）。其餘只按候選人登記政黨歸類，<b>不處理</b>政黨禮讓或支持無黨籍的情況（例：2000 年宋楚瑜以無黨籍參選；2014 年民進黨未在臺北市提名）。</li>
+      <li>無黨籍＝各無黨籍候選人加總，不代表單一勢力。</li>
+    </ul>
+    <h3>資料範圍與來源</h3>
     <ul>
       <li><b>資料來源</b>：中央選舉委員會「選舉資料庫」開放資料（<a href="https://data.cec.gov.tw/" target="_blank" rel="noopener">data.cec.gov.tw</a>），以縣市層級彙總列計算。</li>
-      <li><b>基本盤</b>：在所勾選的選舉中，該政黨在該縣市「佔選舉人數比例」的<b>最低值</b>——也就是逆風時仍然會出來投給它的人。另列中位數與最高值供參考。該黨未提名的選舉不納入計算（表格顯示「—」）。</li>
-      <li><b>立委不分區政黨票</b>：2008 年起實施兩票制才有，收 2008、2012、2016、2020、2024 五屆。候選人明細只列得票率 1% 以上或獲得席次的政黨。</li>
-      <li><b>2026 九合一</b>：中選會選舉資料庫尚未收錄，暫用<a href="https://news.pts.org.tw/projects/2026-election/" target="_blank" rel="noopener">公視新聞網即時開票</a>資料；開票期間每 10 分鐘自動更新，未開完前標示「開票中」，佔選舉人數會偏低。中選會正式資料公布後將改用正式資料。</li>
-      <li><b>席次</b>：依中選會資料的當選註記計算（含婦女保障名額當選）。1995–2004 年立委資料庫只有區域與原住民席次，未含全國不分區及僑選席次。2010 年前合併的縣市，議會席次為原縣、市議會加總。</li>
-      <li><b>縣市合併</b>：2010 年前的臺北縣、桃園縣、臺中縣市、臺南縣市、高雄縣市，已合併計入現行直轄市（票數與選舉人數直接加總）。</li>
-      <li><b>縣市長屆次</b>：直轄市長與縣市長選舉 2014 年前不同年舉行，合併為同一屆（例：1997/98 = 1997 縣市長 + 1998 北高市長）。2022 嘉義市長採 12/18 重行選舉結果。</li>
-      <li><b>陣營</b>：泛藍 = 國民黨＋親民黨＋新黨＋無黨團結聯盟；泛綠 = 民進黨＋台灣團結聯盟；泛民眾黨 = 民眾黨＋柯文哲（2014、2018 臺北市長，無黨籍）＋黃珊珊（2022 臺北市長，無黨籍）。只按候選人登記政黨歸類，<b>不處理</b>政黨禮讓或支持無黨籍的情況（例：2000 年宋楚瑜以無黨籍參選；2014 年民進黨未在臺北市提名、改支持無黨籍柯文哲等），解讀時請留意。</li>
-      <li>無黨籍＝各無黨籍候選人加總，不代表單一勢力。</li>
+      <li><b>總統</b>：1996–2024 共 8 屆。<b>立委不分區政黨票</b>：2008 年起實施兩票制才有，2008–2024 共 5 屆；候選人明細只列得票率 1% 以上或獲得席次的政黨。</li>
+      <li><b>縣市長</b>：1997/98–2022 共 7 屆。直轄市長與縣市長 2014 年前不同年舉行，合併為同一屆（例：1997/98 = 1997 縣市長 + 1998 北高市長）。2022 嘉義市長採 12/18 重行選舉結果。</li>
+      <li><b>2026 九合一</b>：中選會選舉資料庫尚未收錄，暫用<a href="https://news.pts.org.tw/projects/2026-election/" target="_blank" rel="noopener">公視新聞網即時開票</a>資料；開票期間每 10 分鐘自動更新，未開完前標示「開票中」，佔選舉人數會偏低。中選會正式資料公布後改用正式資料。</li>
+      <li><b>席次</b>：依中選會資料的當選註記計算（含婦女保障名額當選）。議會 1998–2022 共 7 屆；立法院第 3–11 屆。1995–2004 年立委資料庫只有區域與原住民席次，未含全國不分區及僑選席次。</li>
+      <li><b>縣市合併</b>：2010 年前的臺北縣、桃園縣、臺中縣市、臺南縣市、高雄縣市，已合併計入現行直轄市（票數、選舉人數、議會席次直接加總）。</li>
     </ul>
     <p class="note">原始碼與資料處理腳本：<a href="https://github.com/k1vink1vin/taiwan-party-base" id="repoLink" target="_blank" rel="noopener">GitHub</a>。地圖：taiwan-atlas（MIT）。</p>
   </section>
