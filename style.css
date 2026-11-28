@@ -138,7 +138,7 @@ footer { padding: 20px 16px 40px; }
 .evo-bar { display: flex; align-items: center; gap: 12px; }
 .evo-bar input[type=range] { flex: 1; min-width: 0; accent-color: var(--ink); }
 .pill.play { min-width: 84px; justify-content: center; }
-.evo-ticks { position: relative; height: 18px; margin: 2px 8px 6px 104px; font-size: 11px; color: var(--muted); }
+.evo-ticks { position: relative; height: 18px; margin: 2px 22px 6px 104px; font-size: 11px; color: var(--muted); }
 .evo-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .evo-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
 @media (max-width: 760px) { .evo-body { grid-template-columns: minmax(0, 1fr); } .evo-ticks { display: none; } }
@@ -154,3 +154,25 @@ footer { padding: 20px 16px 40px; }
 .tally-row .fill { height: 100%; border-radius: 3px; transition: width .5s ease; }
 .tally-row .n { text-align: right; font-variant-numeric: tabular-nums; }
 .tally-row .n small { color: var(--muted); }
+
+/* 席次 */
+.seats .chips { margin-bottom: 12px; }
+.seat-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) 52px; align-items: center; gap: 10px; padding: 3px 0; font-size: 13px; }
+.seat-row.clickable { cursor: pointer; border-radius: 6px; }
+.seat-row.clickable:hover .seat-name, .seat-row.on .seat-name { font-weight: 700; }
+.seat-row.on { box-shadow: inset 3px 0 0 var(--ink); padding-left: 6px; }
+.seat-row.nation { border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 6px; font-weight: 600; }
+.seat-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seat-name small { color: var(--muted); font-weight: 400; }
+.stack { position: relative; display: flex; height: 22px; border-radius: 4px; overflow: hidden; background: var(--empty); }
+.stack span { display: flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; font-weight: 600; min-width: 0; overflow: hidden; border-right: 1px solid var(--card); }
+.stack span:last-child { border-right: 0; }
+.stack .half { position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 2px dashed var(--ink); opacity: .45; pointer-events: none; }
+.seat-total { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.seat-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin: 4px 0 10px; }
+.seat-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.seat-detail { margin-top: 18px; }
+.seat-detail h3 { font-size: 14px; margin: 0 0 8px; }
+.seat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 24px; }
+.seat-grid .seat-row { grid-template-columns: 64px minmax(0, 1fr) 30px; }
+@media (max-width: 640px) { .seat-row { grid-template-columns: 76px minmax(0, 1fr) 40px; } }

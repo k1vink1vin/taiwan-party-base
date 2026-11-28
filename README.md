@@ -17,6 +17,7 @@
 - 指標切換：得票數＋佔選舉人數（同時顯示，預設）、佔選舉人數 %、得票率 %、得票數
 - 自選納入哪些選舉，計算每縣市的**基本盤（最低值）**、中位數、最高值
 - 選舉結果演變：動畫地圖逐屆播放各縣市勝選政黨（顏色深淺＝領先差距），附各黨拿下縣市數與全國得票
+- 議會／立法院席次：各縣市議會歷屆各黨席次、立法院各屆各黨席次（含各縣市區域立委）
 - 地圖、縣市趨勢圖、候選人明細；網址會記住目前的篩選，可直接分享
 
 ## 資料
@@ -26,6 +27,7 @@
 
 ```bash
 python3 scripts/build_data.py        # 自動下載 votedata.zip 到 .cache/ 後解析
+python3 scripts/build_seats.py       # 計算議會、立法院席次 → data/seats.json
 ```
 
 - 地圖：[taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT）

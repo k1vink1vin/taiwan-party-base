@@ -36,7 +36,7 @@
     party: "KMT", metric: "both", sel: new Set(), mapStat: "min", county: NATION,
     sort: { key: "__order", asc: true }, chartMode: "all",
   };
-  let D, E, COUNTIES, topo;
+  let D, E, COUNTIES, topo, SEATS;
   const $ = s => document.querySelector(s);
   const tip = $("#tip");
 
@@ -229,7 +229,7 @@
   function cellTip(e, c) {
     const r = row(e, c); const p = party();
     const x = value(e, c, S.party, "elec");
-    let h = `<b>${c}｜${e.label}</b><div class="muted">選舉人數 ${d3.format(",")(r.electors)}・投票率 ${fmtPct(r.voters / r.electors)}</div>`;
+    let h = `<b>${c}｜${e.label}</b><div class="muted">選舉人數 ${d3.format(",")(r.electors)}・投票率 ${fmtPct(r.voters / r.electors)}</div>` + progLine(e, c);
     if (!x) return h + `<div>${p.name}未提名</div>`;
     h += `<div class="row"><span>${p.name}得票</span><b>${d3.format(",")(x.votes)}</b></div>`;
     h += `<div class="row"><span>佔選舉人數</span><b>${(x.votes / r.electors * 100).toFixed(1)}%</b></div>`;
@@ -330,14 +330,14 @@
 
     const svg = d3.select(el).selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${w} ${h}`);
     svg.selectAll("*").remove();
-    const x0 = 1995.6, x1 = 2025.2;
+    const x0 = 1995.6, x1 = d3.max(E, e => e.year) + 1.2;
     const panels = both
       ? [{ key: "elec", title: "佔選舉人數 %", top: 18, bottom: h * 0.52, abs: true, axis: false },
          { key: "votes", title: "得票數", top: h * 0.52 + 30, bottom: h - 28, abs: false, axis: true }]
       : [{ key: S.metric, title: null, top: 12, bottom: h - 28, abs: S.metric === "elec", axis: true }];
     const ml = (both || S.metric === "votes") ? 60 : 40, mr = 64;
     const x = d3.scaleLinear().domain([x0, x1]).range([ml, w - mr]);
-    const ticks = [1996, 2000, 2004, 2008, 2012, 2016, 2020, 2024];
+    const ticks = [1996, 2000, 2004, 2008, 2012, 2016, 2020, 2024].concat(E.some(e => e.year === 2026) ? [2026] : []);
 
     for (const P of panels) {
       const isVotes = P.key === "votes";
@@ -379,9 +379,14 @@
         .attr("fill", l.s.p.color).attr("font-size", 12).attr("font-weight", l.isSel ? 700 : 500).text(l.s.p.name);
     }
   }
+  function progLine(e, c) {
+    const pv = e.provisional; if (!pv || pv.done) return "";
+    const pr = c === NATION ? pv.progress : e.counties[c]?.progress;
+    return `<div style="color:#d9822b">⚠ 開票中 ${pr}%（${pv.source}），數字仍會變動</div>`;
+  }
   function chartTip(e, c, pid) {
     const r = row(e, c); const p = PARTIES.find(x => x.id === pid); const x = value(e, c, pid, "elec");
-    let h = `<b>${c}｜${e.label}</b><div class="row"><span>${p.name}</span><b>${d3.format(",")(x.votes)} 票</b></div>` +
+    let h = `<b>${c}｜${e.label}</b>${progLine(e, c)}<div class="row"><span>${p.name}</span><b>${d3.format(",")(x.votes)} 票</b></div>` +
       `<div class="row"><span>佔選舉人數</span><b>${(x.votes / r.electors * 100).toFixed(1)}%</b></div>` +
       `<div class="row"><span>得票率</span><b>${(x.votes / r.valid * 100).toFixed(1)}%</b></div>`;
     if (c !== NATION) h += `<div class="muted">${x.cands.map(k => k.name + (k.district ? `（${k.district}）` : "")).join("、")}</div>`;
@@ -406,7 +411,7 @@
       const maxVotes = d3.max(cands, k => k.votes);
       cands.forEach((k, i) => {
         h += `<tr>`;
-        if (i === 0) h += `<td rowspan="${cands.length}" style="vertical-align:top"><b>${e.label}</b><br><span class="hint">選舉人 ${d3.format(",")(r.electors)}<br>投票率 ${fmtPct(r.voters / r.electors)}</span></td>`;
+        if (i === 0) h += `<td rowspan="${cands.length}" style="vertical-align:top"><b>${e.label}</b><br><span class="hint">選舉人 ${d3.format(",")(r.electors)}<br>投票率 ${fmtPct(r.voters / r.electors)}</span>${progLine(e, c)}</td>`;
         const share = k.votes / r.valid, el = k.votes / r.electors;
         h += `<td class="${k.elected ? "win" : ""}">${k.name}${k.district && c !== NATION ? ` <span class="hint">${k.district}</span>` : ""}</td>` +
           `<td><span class="dot" style="background:${PARTY_COLOR[k.party]}"></span> ${k.party === "OTH" ? k.partyName : PARTY_NAME[k.party]}</td>` +
@@ -464,7 +469,7 @@
     sl.value = EVO.idx;
     sl.oninput = () => { stopEvo(); EVO.idx = +sl.value; renderEvo(true); };
     const tk = $("#evoTicks");
-    tk.innerHTML = list.map((e, i) => `<span style="left:${list.length > 1 ? i / (list.length - 1) * 100 : 0}%;${i === list.length - 1 ? "transform:translateX(-100%)" : i === 0 ? "transform:none" : ""}">${e.year}${e.type === "president" ? "●" : "■"}</span>`).join("");
+    tk.innerHTML = list.map((e, i) => `<span style="left:${list.length > 1 ? i / (list.length - 1) * 100 : 0}%;${i === 0 ? "transform:none" : ""}">${e.year}${e.type === "president" ? "●" : "■"}</span>`).join("");
     $("#evoPlay").onclick = () => EVO.timer ? stopEvo() : playEvo();
   }
   function playEvo() {
@@ -498,7 +503,7 @@
       .attr("class", "county").attr("d", G.path)
       .on("mousemove", (ev, d) => {
         const c = norm(d.properties.COUNTYNAME); const r = e.counties[c]; const wv = win[c]; if (!r) return;
-        let t = `<b>${c}｜${e.label}</b><div class="muted">投票率 ${fmtPct(r.voters / r.electors)}</div>`;
+        let t = `<b>${c}｜${e.label}</b><div class="muted">投票率 ${fmtPct(r.voters / r.electors)}</div>` + progLine(e, c);
         const top = [...r.cands].sort((a, b) => b.votes - a.votes).slice(0, 4);
         t += top.map(k => `<div class="row"><span><span class="dot" style="background:${PARTY_COLOR[effParty(k)]}"></span> ${k.name}${k.district ? `（${k.district}）` : ""}</span><b>${(k.votes / r.electors * 100).toFixed(1)}%・${fmtN(k.votes)}</b></div>`).join("");
         if (wv.winners.length > 1) t += `<div class="muted">合併前兩縣市分別計算</div>`;
@@ -508,7 +513,8 @@
       .on("click", (ev, d) => { S.county = norm(d.properties.COUNTYNAME); update(); document.querySelector(".detail-card").scrollIntoView({ behavior: "smooth" }); });
     (animate ? paths.transition().duration(650) : paths).attr("fill", d => fillOf(norm(d.properties.COUNTYNAME)));
 
-    $("#evoLabel").innerHTML = `<div class="big">${e.label.split(" ")[0]}</div><div class="sub">${typeName(e.type)}選舉</div>`;
+    $("#evoLabel").innerHTML = `<div class="big">${e.label.split(" ")[0]}</div><div class="sub">${typeName(e.type)}選舉</div>` +
+      (e.provisional && !e.provisional.done ? `<div class="sub" style="color:#d9822b">開票中 ${e.provisional.progress}%・公視即時</div>` : "");
     // 縣市數
     const tally = d3.rollup(Object.values(win), v => v.length, w => w.party);
     const order = ["KMT", "DPP", "TPP", "PFP", "NP", "NPSU", "TSU", "IND", "OTH"];
@@ -525,6 +531,85 @@
       `<p class="note">%＝佔全國選舉人數（${fmtN(nat.electors)}）</p>`;
   }
 
+  /* ---------- 議會／立法院席次 ---------- */
+  const SEAT = { body: "council", ly: "Y2024", council: "C2022" };
+  const SEAT_ORDER = ["KMT", "NP", "PFP", "NPSU", "TPP", "IND", "OTH", "NPP", "TSP", "TSU", "DPP"];
+  const seatName = (code, name) => code === "OTH" ? name : PARTY_NAME[code];
+  function stackHTML(items, total, half) {
+    const segs = [...items].sort((a, b) => SEAT_ORDER.indexOf(a[0]) - SEAT_ORDER.indexOf(b[0]) || b[2] - a[2]);
+    return `<div class="stack">` + segs.map(([c, n, k]) => {
+      const w = k / total * 100;
+      return `<span style="width:${w}%;background:${PARTY_COLOR[c] || PARTY_COLOR.OTH}" data-tip="${seatName(c, n)} ${k} 席（${w.toFixed(1)}%）">${w >= 6 ? k : ""}</span>`;
+    }).join("") + (half ? `<i class="half"></i>` : "") + `</div>`;
+  }
+  function seatTip(root) {
+    root.querySelectorAll(".stack span").forEach(sp => {
+      sp.onmousemove = ev => {
+        const row = sp.closest("[data-label]");
+        showTip(ev, `<b>${row ? row.dataset.label : ""}</b><div>${sp.dataset.tip}</div>`);
+      };
+      sp.onmouseleave = hideTip;
+    });
+  }
+  function seatLegend(lists) {
+    const used = new Map();
+    lists.forEach(l => l.forEach(([c, n]) => { if (c !== "OTH") used.set(c, PARTY_NAME[c]); else used.set("OTH", "其他政黨"); }));
+    return `<div class="seat-legend">` + SEAT_ORDER.filter(c => used.has(c)).map(c =>
+      `<span><i class="dot" style="background:${PARTY_COLOR[c]}"></i>${used.get(c)}</span>`).join("") + `</div>`;
+  }
+  function renderSeats() {
+    if (!SEATS) return;
+    const bs = $("#seatBody"); bs.innerHTML = "";
+    [["council", "縣市議會"], ["ly", "立法院"]].forEach(([id, n]) =>
+      bs.append(pill(n, { checked: SEAT.body === id, onClick: () => { SEAT.body = id; renderSeats(); } })));
+    const ys = $("#seatYears"); ys.innerHTML = "";
+    const main = $("#seatMain"), det = $("#seatDetail");
+    if (SEAT.body === "council") {
+      SEATS.councils.forEach(cy => ys.append(pill(cy.label, { checked: SEAT.council === cy.id,
+        onClick: () => { SEAT.council = cy.id; renderSeats(); } })));
+      const cy = SEATS.councils.find(x => x.id === SEAT.council);
+      let h = seatLegend([cy.national]);
+      h += `<div class="seat-row nation" data-label="全國議員 ${cy.label}"><span class="seat-name">全國合計</span>${stackHTML(cy.national, cy.total)}<span class="seat-total">${cy.total}</span></div>`;
+      for (const c of COUNTIES) {
+        const it = cy.byCounty[c]; if (!it) continue;
+        const tot = d3.sum(it, x => x[2]);
+        h += `<div class="seat-row clickable ${S.county === c ? "on" : ""}" data-c="${c}" data-label="${c}議會 ${cy.label}"><span class="seat-name">${c}</span>${stackHTML(it, tot, true)}<span class="seat-total">${tot}</span></div>`;
+      }
+      main.innerHTML = h;
+      main.querySelectorAll(".seat-row.clickable").forEach(r => r.onclick = () => { S.county = r.dataset.c; update(); });
+      // 選定縣市的歷屆議會
+      const c = S.county === NATION ? null : S.county;
+      if (c) {
+        let d = `<h3>${c}議會歷屆席次</h3>`;
+        for (const x of SEATS.councils) {
+          const it = x.byCounty[c]; if (!it) continue;
+          const tot = d3.sum(it, k => k[2]);
+          d += `<div class="seat-row" data-label="${c}議會 ${x.label}"><span class="seat-name">${x.label}</span>${stackHTML(it, tot, true)}<span class="seat-total">${tot}</span></div>`;
+        }
+        det.innerHTML = d;
+      } else det.innerHTML = `<p class="note">點選上方縣市（或在地圖、表格選縣市），可看該縣市議會歷屆席次變化。</p>`;
+      $("#seatNote").textContent = "每列以該議會總席次為 100%；虛線為過半門檻。2010 年前合併的縣市為原縣、市議會加總。";
+    } else {
+      let h = seatLegend(SEATS.legislature.map(x => x.national));
+      for (const y of SEATS.legislature) {
+        h += `<div class="seat-row clickable ${SEAT.ly === y.id ? "on" : ""}" data-y="${y.id}" data-label="立法院 ${y.label}"><span class="seat-name">${y.label}${y.note ? " <small>*</small>" : ""}</span>${stackHTML(y.national, y.total, true)}<span class="seat-total">${y.total}</span></div>`;
+      }
+      main.innerHTML = h;
+      main.querySelectorAll(".seat-row.clickable").forEach(r => r.onclick = () => { SEAT.ly = r.dataset.y; renderSeats(); });
+      const y = SEATS.legislature.find(x => x.id === SEAT.ly);
+      const p = y.parts;
+      let d = `<h3>${y.label} 各縣市區域立委</h3><p class="note" style="margin:-4px 0 8px">區域 ${p["區域"]} 席・原住民 ${p["原住民"]} 席${p["不分區"] ? `・不分區 ${p["不分區"]} 席` : ""}（原住民與不分區為全國選區，不列入縣市）</p><div class="seat-grid">`;
+      for (const c of COUNTIES) {
+        const it = y.byCounty[c]; if (!it) continue;
+        const tot = d3.sum(it, k => k[2]);
+        d += `<div class="seat-row" data-label="${c} ${y.label}"><span class="seat-name">${c}</span>${stackHTML(it, tot)}<span class="seat-total">${tot}</span></div>`;
+      }
+      det.innerHTML = d + "</div>";
+      $("#seatNote").textContent = "點選屆次看各縣市區域立委。虛線為過半門檻。＊1995–2004 年資料庫未收錄全國不分區及僑選席次，該幾屆僅含區域＋原住民席次。";
+    }
+    seatTip(main); seatTip(det);
+  }
+
   /* ---------- tooltip ---------- */
   function showTip(ev, html) {
     tip.innerHTML = html; tip.hidden = false;
@@ -537,14 +622,16 @@
   function hideTip() { tip.hidden = true; }
 
   function update() {
-    renderControls(); renderTable(); renderMap(); renderChart(); renderCands(); writeHash();
+    renderControls(); renderTable(); renderMap(); renderChart(); renderCands(); renderSeats(); writeHash();
   }
 
-  Promise.all([fetch("data/elections.json").then(r => r.json()), fetch("data/counties-10t.json").then(r => r.json())])
-    .then(([d, t]) => {
-      D = d; topo = t; COUNTIES = d.counties;
+  Promise.all([fetch("data/elections.json").then(r => r.json()), fetch("data/counties-10t.json").then(r => r.json()),
+    fetch("data/seats.json").then(r => r.json()).catch(() => null)])
+    .then(([d, t, st]) => {
+      D = d; topo = t; COUNTIES = d.counties; SEATS = st;
       E = d.elections.sort((a, b) => a.year - b.year || TYPES[a.type].rank - TYPES[b.type].rank);
       E.forEach(e => e.__nation = nationRow(e));
+      E.forEach(e => { if (e.provisional && !e.provisional.done) e.label += "（開票中）"; });
       S.sel = new Set(E.map(e => e.id));
       readHash();
       update();
