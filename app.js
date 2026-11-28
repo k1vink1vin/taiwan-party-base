@@ -150,7 +150,7 @@
     cs.innerHTML = [NATION, ...COUNTIES].map(c => `<option ${S.county === c ? "selected" : ""}>${c}</option>`).join("");
     cs.onchange = () => { S.county = cs.value; update(); };
     const co = $("#chartOpts"); co.innerHTML = "";
-    [["all", "全部"], ["president", "總統"], ["party", "不分區"], ["local", "縣市長"]].forEach(([id, n]) =>
+    [["all", "總統＋縣市長"], ["president", "只看總統"], ["local", "只看縣市長"]].forEach(([id, n]) =>
       co.append(pill(n, { checked: S.chartMode === id, onClick: () => { S.chartMode = id; update(); } })));
   }
 
@@ -312,7 +312,8 @@
     const w = el.clientWidth || 600, h = el.clientHeight || (both ? 560 : 360);
     const c = S.county;
     $("#detailTitle").textContent = `${c}・${METRICS.find(x => x.id === S.metric).name}`;
-    const els = E.filter(e => S.chartMode === "all" || e.type === S.chartMode).sort((a, b) => xPos(a) - xPos(b));
+    if (S.chartMode === "party") S.chartMode = "all";
+    const els = E.filter(e => e.type !== "party" && (S.chartMode === "all" || e.type === S.chartMode)).sort((a, b) => xPos(a) - xPos(b));
     const showIds = ["KMT", "DPP", "TPP"]; if (!showIds.includes(S.party)) showIds.push(S.party);
     // 每個政黨一條線，總統／不分區／縣市長依時間串起來，用點的形狀區分
     const series = [];
