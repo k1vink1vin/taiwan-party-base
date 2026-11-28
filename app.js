@@ -11,6 +11,7 @@
     { id: "IND", name: "無黨籍", color: "#7f8590", members: ["IND"] },
     { id: "BLUE", name: "泛藍", color: "#3866c9", members: ["KMT", "PFP", "NP", "NPSU"], bloc: true },
     { id: "GREEN", name: "泛綠", color: "#25935a", members: ["DPP", "TSU"], bloc: true },
+    { id: "WHITE", name: "泛民眾黨", color: "#16949c", members: ["TPP"], cands: ["柯文哲", "黃珊珊"], bloc: true },
   ];
   const PARTY_NAME = { KMT: "國民黨", DPP: "民進黨", TPP: "民眾黨", PFP: "親民黨", NP: "新黨", NPP: "時代力量",
     NPSU: "無黨團結聯盟", TSU: "台聯", TSP: "台灣基進", IND: "無黨籍", OTH: "其他" };
@@ -69,15 +70,15 @@
     return t;
   }
   function row(e, county) { return county === NATION ? e.__nation : e.counties[county]; }
-  function partyVotes(r, members) {
+  function partyVotes(r, members, names = []) {
     let v = 0, any = false; const cs = [];
-    for (const c of r.cands) if (members.includes(c.party)) { v += c.votes; any = true; cs.push(c); }
+    for (const c of r.cands) if (members.includes(c.party) || names.includes(c.name)) { v += c.votes; any = true; cs.push(c); }
     return any ? { votes: v, cands: cs } : null;
   }
   function value(e, county, partyId = S.party, metric = S.metric) {
     const r = row(e, county); if (!r) return null;
     const p = PARTIES.find(x => x.id === partyId);
-    const pv = partyVotes(r, p.members); if (!pv) return null;
+    const pv = partyVotes(r, p.members, p.cands); if (!pv) return null;
     const v = metric === "votes" ? pv.votes : metric === "share" ? pv.votes / r.valid * 100 : pv.votes / r.electors * 100; // both → 佔選舉人數
     return { v, votes: pv.votes, r, cands: pv.cands };
   }
@@ -222,7 +223,7 @@
       td.onmouseleave = hideTip;
     });
     $("#tableNote").textContent = `顏色深淺：0 → ${fmt(maxV)}。「—」= 該黨在此次選舉未提名候選人，不列入基本盤計算。` +
-      (p.bloc ? ` ${p.name} = ${p.members.map(m => PARTY_NAME[m]).join("＋")}。` : "");
+      (p.bloc ? ` ${p.name} = ${p.members.map(m => PARTY_NAME[m]).concat(p.cands || []).join("＋")}。` : "");
   }
 
   function cellTip(e, c) {
@@ -314,7 +315,8 @@
     $("#detailTitle").textContent = `${c}・${METRICS.find(x => x.id === S.metric).name}`;
     if (S.chartMode === "party") S.chartMode = "all";
     const els = E.filter(e => e.type !== "party" && (S.chartMode === "all" || e.type === S.chartMode)).sort((a, b) => xPos(a) - xPos(b));
-    const showIds = ["KMT", "DPP", "TPP"]; if (!showIds.includes(S.party)) showIds.push(S.party);
+    const showIds = S.party === "WHITE" ? ["KMT", "DPP", "WHITE"] : ["KMT", "DPP", "TPP"];
+    if (!showIds.includes(S.party)) showIds.push(S.party);
     // 每個政黨一條線，總統／不分區／縣市長依時間串起來，用點的形狀區分
     const series = [];
     for (const pid of showIds) {
