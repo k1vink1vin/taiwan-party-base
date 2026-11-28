@@ -298,67 +298,81 @@
   const norm = s => s.replace(/台/g, "臺");
 
   /* ---------- 趨勢圖 ---------- */
+  /* 時間軸位置：同年多場選舉依實際日期先後排開 */
+  function xPos(e) {
+    if (e.type === "local") return e.year + 0.88;
+    if (e.year === 2008) return e.type === "party" ? 2008.04 : 2008.22;
+    if (e.year >= 2012) return e.year + (e.type === "party" ? 0.14 : 0.04);
+    return e.year + 0.22;
+  }
   function renderChart() {
-    const el = $("#chart"); const w = el.clientWidth || 600, h = el.clientHeight || 360;
-    const m = { t: 12, r: 64, b: 28, l: S.metric === "votes" ? 64 : 40 };
+    const el = $("#chart");
+    const both = S.metric === "both";
+    el.style.height = both ? "560px" : "360px";
+    const w = el.clientWidth || 600, h = el.clientHeight || (both ? 560 : 360);
     const c = S.county;
     $("#detailTitle").textContent = `${c}・${METRICS.find(x => x.id === S.metric).name}`;
-    const els = E.filter(e => S.chartMode === "all" || e.type === S.chartMode).sort((a, b) => a.year - b.year);
-    const typs = ["president", "party", "local"];
+    const els = E.filter(e => S.chartMode === "all" || e.type === S.chartMode).sort((a, b) => xPos(a) - xPos(b));
     const showIds = ["KMT", "DPP", "TPP"]; if (!showIds.includes(S.party)) showIds.push(S.party);
+    // 每個政黨一條線，總統／不分區／縣市長依時間串起來，用點的形狀區分
     const series = [];
     for (const pid of showIds) {
       const p = PARTIES.find(x => x.id === pid);
-      for (const typ of typs) {
-        const pts = els.filter(e => e.type === typ).map(e => ({ e, x: value(e, c, pid) })).filter(d => d.x);
-        if (pts.length) series.push({ p, typ, pts: pts.map(d => ({ year: d.e.year, v: d.x.v, e: d.e, x: d.x })) });
-      }
+      const pts = els.map(e => ({ e, x: value(e, c, pid, "elec") })).filter(d => d.x)
+        .map(d => ({ e: d.e, t: xPos(d.e), elec: d.x.v, share: d.x.votes / d.x.r.valid * 100, votes: d.x.votes }));
+      if (pts.length) series.push({ p, pts });
     }
-    if (S.metric === "elec" || S.metric === "both") {
-      for (const typ of typs) {
-        const pts = els.filter(e => e.type === typ).map(e => { const r = row(e, c); return { year: e.year, v: (1 - r.voters / r.electors) * 100, e, abst: true }; });
-        if (pts.length) series.push({ p: { id: "ABS", name: "未投票", color: cssVar("--muted") }, typ, pts });
-      }
-    }
-    const x = d3.scaleLinear().domain([1995, 2025]).range([m.l, w - m.r]);
-    const ymax = d3.max(series.flatMap(s => s.pts.map(p => p.v))) || 1;
-    const y = d3.scaleLinear().domain([0, S.metric === "votes" ? ymax * 1.08 : Math.min(100, Math.ceil(ymax / 10) * 10)]).nice().range([h - m.b, m.t]);
+    const abs = els.map(e => { const r = row(e, c); const v = (1 - r.voters / r.electors) * 100; return { e, t: xPos(e), elec: v, abst: true }; });
+    const absSeries = { p: { id: "ABS", name: "未投票", color: cssVar("--muted") }, pts: abs };
+
     const svg = d3.select(el).selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${w} ${h}`);
     svg.selectAll("*").remove();
-    const yf = S.metric === "votes" ? d3.format("~s") : d => d + "%";
-    svg.append("g").selectAll("line").data(y.ticks(5)).join("line").attr("class", "grid-line")
-      .attr("x1", m.l).attr("x2", w - m.r).attr("y1", d => y(d)).attr("y2", d => y(d));
-    svg.append("g").attr("class", "axis").attr("transform", `translate(0,${h - m.b})`)
-      .call(d3.axisBottom(x).tickValues([1996, 2000, 2004, 2008, 2012, 2016, 2020, 2024]).tickFormat(d3.format("d")).tickSizeOuter(0));
-    svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(yf).tickSize(0)).select(".domain").remove();
-    const line = d3.line().x(d => x(d.year)).y(d => y(d.v));
-    const labels = [];
-    for (const s of series) {
-      const g = svg.append("g");
-      const isSel = s.p.id === S.party;
-      g.append("path").attr("d", line(s.pts)).attr("fill", "none").attr("stroke", s.p.color)
-        .attr("stroke-width", isSel ? 2.5 : 1.6).attr("stroke-dasharray", TYPES[s.typ].dash)
-        .attr("opacity", s.p.id === "ABS" ? 0.55 : 1);
-      const sz = isSel ? 7 : 5.5;
-      const symT = { circle: d3.symbolCircle, diamond: d3.symbolDiamond, square: d3.symbolSquare }[TYPES[s.typ].sym];
-      g.selectAll(".pt").data(s.pts).join("path")
-        .attr("class", "pt").attr("fill", s.p.color).attr("stroke", cssVar("--card")).attr("stroke-width", 1.5)
-        .attr("opacity", s.p.id === "ABS" ? 0.7 : 1)
-        .attr("d", d3.symbol(symT, sz * sz * (TYPES[s.typ].sym === "diamond" ? 1.3 : 1.05)))
-        .attr("transform", d => `translate(${x(d.year)},${y(d.v)})`)
-        .on("mousemove", (ev, d) => showTip(ev, d.abst
-          ? `<b>${c}｜${d.e.label}</b><div class="row"><span>未投票</span><b>${d.v.toFixed(1)}%</b></div>`
-          : chartTip(d.e, c, s.p.id)))
-        .on("mouseleave", hideTip);
-      const last = s.pts[s.pts.length - 1];
-      const best = series.filter(o => o.p.id === s.p.id).sort((a, b) =>
-        b.pts[b.pts.length - 1].year - a.pts[a.pts.length - 1].year || TYPES[a.typ].rank - TYPES[b.typ].rank)[0];
-      if (best === s) labels.push({ x: x(last.year) + 8, y: y(last.v), s, isSel });
-    }
-    labels.sort((a, b) => a.y - b.y);
-    for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 14) labels[i].y = labels[i - 1].y + 14;
-    for (const l of labels) {
-      svg.append("text").attr("x", l.x).attr("y", l.y).attr("dy", "0.35em")
+    const x0 = 1995.6, x1 = 2025.2;
+    const panels = both
+      ? [{ key: "elec", title: "佔選舉人數 %", top: 18, bottom: h * 0.52, abs: true, axis: false },
+         { key: "votes", title: "得票數", top: h * 0.52 + 30, bottom: h - 28, abs: false, axis: true }]
+      : [{ key: S.metric, title: null, top: 12, bottom: h - 28, abs: S.metric === "elec", axis: true }];
+    const ml = (both || S.metric === "votes") ? 60 : 40, mr = 64;
+    const x = d3.scaleLinear().domain([x0, x1]).range([ml, w - mr]);
+    const ticks = [1996, 2000, 2004, 2008, 2012, 2016, 2020, 2024];
+
+    for (const P of panels) {
+      const isVotes = P.key === "votes";
+      const all = series.concat(P.abs ? [absSeries] : []);
+      const ymax = d3.max(all.flatMap(s => s.pts.map(p => p[P.key]))) || 1;
+      const y = d3.scaleLinear().domain([0, isVotes ? ymax * 1.08 : Math.min(100, Math.ceil(ymax / 10) * 10)]).nice().range([P.bottom, P.top]);
+      const g0 = svg.append("g");
+      if (P.title) g0.append("text").attr("x", ml).attr("y", P.top - 6).attr("fill", cssVar("--muted")).attr("font-size", 12).attr("font-weight", 600).text(P.title);
+      g0.append("g").selectAll("line").data(y.ticks(isVotes ? 4 : 5)).join("line").attr("class", "grid-line")
+        .attr("x1", ml).attr("x2", w - mr).attr("y1", d => y(d)).attr("y2", d => y(d));
+      g0.append("g").attr("class", "axis").attr("transform", `translate(${ml},0)`)
+        .call(d3.axisLeft(y).ticks(isVotes ? 4 : 5).tickFormat(isVotes ? d3.format("~s") : d => d + "%").tickSize(0)).select(".domain").remove();
+      const xa = g0.append("g").attr("class", "axis").attr("transform", `translate(0,${P.bottom})`)
+        .call(d3.axisBottom(x).tickValues(ticks).tickFormat(d3.format("d")).tickSizeOuter(0));
+      if (!P.axis) xa.selectAll("text").remove();
+      const line = d3.line().x(d => x(d.t)).y(d => y(d[P.key]));
+      const labels = [];
+      for (const s of all) {
+        const isSel = s.p.id === S.party, isAbs = s.p.id === "ABS";
+        const g = svg.append("g");
+        g.append("path").attr("d", line(s.pts)).attr("fill", "none").attr("stroke", s.p.color)
+          .attr("stroke-width", isSel ? 2.5 : 1.6).attr("stroke-dasharray", isAbs ? "3 3" : null).attr("opacity", isAbs ? 0.6 : 1);
+        const sz = isSel ? 7 : 5.5;
+        const symOf = t => ({ circle: d3.symbolCircle, diamond: d3.symbolDiamond, square: d3.symbolSquare })[TYPES[t].sym];
+        g.selectAll(".pt").data(s.pts).join("path").attr("class", "pt")
+          .attr("fill", s.p.color).attr("stroke", cssVar("--card")).attr("stroke-width", 1.5).attr("opacity", isAbs ? 0.7 : 1)
+          .attr("d", d => d3.symbol(symOf(d.e.type), sz * sz * (d.e.type === "party" ? 1.3 : 1.05))())
+          .attr("transform", d => `translate(${x(d.t)},${y(d[P.key])})`)
+          .on("mousemove", (ev, d) => showTip(ev, d.abst
+            ? `<b>${c}｜${d.e.label}</b><div class="row"><span>未投票</span><b>${d.elec.toFixed(1)}%</b></div>`
+            : chartTip(d.e, c, s.p.id)))
+          .on("mouseleave", hideTip);
+        const last = s.pts[s.pts.length - 1];
+        labels.push({ x: x(last.t) + 8, y: y(last[P.key]), s, isSel });
+      }
+      labels.sort((a, b) => a.y - b.y);
+      for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 14) labels[i].y = labels[i - 1].y + 14;
+      for (const l of labels) svg.append("text").attr("x", l.x).attr("y", l.y).attr("dy", "0.35em")
         .attr("fill", l.s.p.color).attr("font-size", 12).attr("font-weight", l.isSel ? 700 : 500).text(l.s.p.name);
     }
   }
