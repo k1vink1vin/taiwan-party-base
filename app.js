@@ -417,6 +417,114 @@
     $("#candTbl").innerHTML = h + "</tbody>";
   }
 
+  /* ---------- 選舉結果演變 ---------- */
+  const EVO = { type: "all", idx: -1, timer: null };
+  const WHITE_NAMES = ["柯文哲", "黃珊珊"];
+  const effParty = k => WHITE_NAMES.includes(k.name) ? "TPP" : k.party;
+  const partyLabel = (pc, k) => pc === "OTH" ? k.partyName : PARTY_NAME[pc];
+  function evoList() { return E.filter(e => e.type !== "party" && (EVO.type === "all" || e.type === EVO.type)); }
+  function countyWinner(r) {
+    // 縣市合併前（例如臺中縣＋臺中市）各自取最高票者
+    const groups = d3.group(r.cands, k => k.district || "");
+    const winners = [...groups.values()].map(cs => {
+      const s = [...cs].sort((a, b) => b.votes - a.votes);
+      const valid = d3.sum(cs, k => k.votes);
+      return { k: s[0], margin: (s[0].votes - (s[1] ? s[1].votes : 0)) / valid };
+    });
+    const byParty = d3.rollup(winners, v => d3.sum(v, w => w.k.votes), w => effParty(w.k));
+    const party = [...byParty].sort((a, b) => b[1] - a[1])[0][0];
+    return { party, winners, margin: d3.mean(winners.filter(w => effParty(w.k) === party), w => w.margin) };
+  }
+  function evoGeo(w, h) {
+    const feats = topojson.feature(topo, topo.objects.counties).features;
+    const OUTER = { "09007": "連江縣", "09020": "金門縣" };
+    const mainF = feats.filter(f => !OUTER[f.properties.COUNTYCODE]);
+    const iw = Math.min(100, w * 0.22), ih = Math.min(78, h * 0.16);
+    const boxes = { "09007": [6, 6, iw, ih], "09020": [6, 12 + ih, iw, ih] };
+    const proj = d3.geoMercator().fitExtent([[iw * 0.6, 50], [w - 6, h - 6]], { type: "FeatureCollection", features: mainF });
+    const paths = { main: d3.geoPath(proj) };
+    for (const [code, [bx, by, bw, bh]] of Object.entries(boxes)) {
+      const f = feats.find(x => x.properties.COUNTYCODE === code);
+      paths[code] = d3.geoPath(d3.geoMercator().fitExtent([[bx + 8, by + 16], [bx + bw - 8, by + bh - 6]], f));
+    }
+    const path = d => (paths[d.properties.COUNTYCODE] || paths.main)(d);
+    return { feats, boxes, OUTER, path };
+  }
+  function renderEvoControls() {
+    const list = evoList();
+    const seg = $("#evoType"); seg.innerHTML = "";
+    [["all", "總統＋縣市長"], ["president", "總統"], ["local", "縣市長"]].forEach(([id, n]) =>
+      seg.append(pill(n, { checked: EVO.type === id, onClick: () => {
+        const cur = list[EVO.idx]; EVO.type = id;
+        const nl = evoList(); const j = cur ? nl.findIndex(e => e.year >= cur.year) : -1;
+        EVO.idx = j < 0 ? nl.length - 1 : j; renderEvoControls(); renderEvo(false);
+      } })));
+    const sl = $("#evoSlider"); sl.max = list.length - 1;
+    if (EVO.idx < 0 || EVO.idx >= list.length) EVO.idx = list.length - 1;
+    sl.value = EVO.idx;
+    sl.oninput = () => { stopEvo(); EVO.idx = +sl.value; renderEvo(true); };
+    const tk = $("#evoTicks");
+    tk.innerHTML = list.map((e, i) => `<span style="left:${list.length > 1 ? i / (list.length - 1) * 100 : 0}%;${i === list.length - 1 ? "transform:translateX(-100%)" : i === 0 ? "transform:none" : ""}">${e.year}${e.type === "president" ? "●" : "■"}</span>`).join("");
+    $("#evoPlay").onclick = () => EVO.timer ? stopEvo() : playEvo();
+  }
+  function playEvo() {
+    const list = evoList();
+    if (EVO.idx >= list.length - 1) { EVO.idx = 0; renderEvo(true); }
+    $("#evoPlay").textContent = "❚❚ 暫停";
+    EVO.timer = setInterval(() => {
+      if (EVO.idx >= evoList().length - 1) return stopEvo();
+      EVO.idx++; renderEvo(true);
+    }, 1700);
+  }
+  function stopEvo() { clearInterval(EVO.timer); EVO.timer = null; $("#evoPlay").textContent = "▶ 播放"; }
+  function renderEvo(animate) {
+    const list = evoList(); const e = list[EVO.idx]; if (!e) return;
+    $("#evoSlider").value = EVO.idx;
+    const el = $("#evoMap"); const w = el.clientWidth || 500, h = el.clientHeight || 520;
+    const G = evoGeo(w, h);
+    const lo = cssVar("--empty") || "#f0efea";
+    const win = {}; for (const c of COUNTIES) if (e.counties[c]) win[c] = countyWinner(e.counties[c]);
+    const fillOf = c => {
+      const wv = win[c]; if (!wv) return lo;
+      const t = 0.35 + Math.min(wv.margin / 0.4, 1) * 0.65;
+      return d3.interpolateLab(lo, PARTY_COLOR[wv.party] || PARTY_COLOR.OTH)(t);
+    };
+    const svg = d3.select(el).selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${w} ${h}`);
+    svg.selectAll("rect.inset").data(Object.entries(G.boxes)).join("rect").attr("class", "inset")
+      .attr("x", d => d[1][0]).attr("y", d => d[1][1]).attr("width", d => d[1][2]).attr("height", d => d[1][3]).attr("rx", 6);
+    svg.selectAll("text.inset-l").data(Object.entries(G.boxes)).join("text").attr("class", "inset-l")
+      .attr("x", d => d[1][0] + 6).attr("y", d => d[1][1] + 12).text(d => G.OUTER[d[0]]);
+    const paths = svg.selectAll("path.county").data(G.feats, d => d.properties.COUNTYCODE).join("path")
+      .attr("class", "county").attr("d", G.path)
+      .on("mousemove", (ev, d) => {
+        const c = norm(d.properties.COUNTYNAME); const r = e.counties[c]; const wv = win[c]; if (!r) return;
+        let t = `<b>${c}｜${e.label}</b><div class="muted">投票率 ${fmtPct(r.voters / r.electors)}</div>`;
+        const top = [...r.cands].sort((a, b) => b.votes - a.votes).slice(0, 4);
+        t += top.map(k => `<div class="row"><span><span class="dot" style="background:${PARTY_COLOR[effParty(k)]}"></span> ${k.name}${k.district ? `（${k.district}）` : ""}</span><b>${(k.votes / r.electors * 100).toFixed(1)}%・${fmtN(k.votes)}</b></div>`).join("");
+        if (wv.winners.length > 1) t += `<div class="muted">合併前兩縣市分別計算</div>`;
+        showTip(ev, t + `<div class="muted">數字＝佔選舉人數・得票數</div>`);
+      })
+      .on("mouseleave", hideTip)
+      .on("click", (ev, d) => { S.county = norm(d.properties.COUNTYNAME); update(); document.querySelector(".detail-card").scrollIntoView({ behavior: "smooth" }); });
+    (animate ? paths.transition().duration(650) : paths).attr("fill", d => fillOf(norm(d.properties.COUNTYNAME)));
+
+    $("#evoLabel").innerHTML = `<div class="big">${e.label.split(" ")[0]}</div><div class="sub">${typeName(e.type)}選舉</div>`;
+    // 縣市數
+    const tally = d3.rollup(Object.values(win), v => v.length, w => w.party);
+    const order = ["KMT", "DPP", "TPP", "PFP", "NP", "NPSU", "TSU", "IND", "OTH"];
+    const rows = order.filter(p => tally.get(p)).map(p => [p, tally.get(p)]);
+    $("#evoTally").innerHTML = rows.map(([p, n]) => `<div class="tally-row"><span><span class="dot" style="background:${PARTY_COLOR[p]}"></span> ${PARTY_NAME[p]}</span>` +
+      `<span class="track"><span class="fill" style="display:block;width:${n / COUNTIES.length * 100}%;background:${PARTY_COLOR[p]}"></span></span><span class="n">${n} <small>/ ${COUNTIES.length}</small></span></div>`).join("");
+    // 全國得票
+    const nat = e.__nation;
+    const byP = d3.rollups(nat.cands, v => d3.sum(v, k => k.votes), k => effParty(k)).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const mx = byP[0][1];
+    $("#evoVotes").innerHTML = byP.map(([p, v]) => `<div class="tally-row"><span><span class="dot" style="background:${PARTY_COLOR[p]}"></span> ${PARTY_NAME[p]}</span>` +
+      `<span class="track"><span class="fill" style="display:block;width:${v / mx * 100}%;background:${PARTY_COLOR[p]}"></span></span><span class="n">${(v / nat.electors * 100).toFixed(1)}%</span></div>` +
+      `<div class="note" style="margin:-4px 0 8px 84px">${fmtN(v)} 票</div>`).join("") +
+      `<p class="note">%＝佔全國選舉人數（${fmtN(nat.electors)}）</p>`;
+  }
+
   /* ---------- tooltip ---------- */
   function showTip(ev, html) {
     tip.innerHTML = html; tip.hidden = false;
@@ -440,7 +548,8 @@
       S.sel = new Set(E.map(e => e.id));
       readHash();
       update();
-      let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { renderMap(); renderChart(); }, 150); });
+      renderEvoControls(); renderEvo(false);
+      let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { renderMap(); renderChart(); renderEvo(false); }, 150); });
       matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", update);
     })
     .catch(err => { document.querySelector("main").insertAdjacentHTML("afterbegin", `<p class="card">資料載入失敗：${err}</p>`); });

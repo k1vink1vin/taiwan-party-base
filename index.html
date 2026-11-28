@@ -51,6 +51,31 @@
     </div>
   </section>
 
+  <section class="card evo">
+    <div class="card-head">
+      <h2>選舉結果演變</h2>
+      <div class="seg" id="evoType" role="radiogroup"></div>
+    </div>
+    <div class="evo-bar">
+      <button type="button" class="pill play" id="evoPlay" aria-label="播放">▶ 播放</button>
+      <input type="range" id="evoSlider" min="0" max="0" step="1" value="0" aria-label="選舉時間軸">
+    </div>
+    <div class="evo-ticks" id="evoTicks"></div>
+    <div class="evo-body">
+      <div class="evo-map-wrap">
+        <div class="evo-label" id="evoLabel"></div>
+        <div id="evoMap" class="map evo-map"></div>
+      </div>
+      <div class="evo-side">
+        <h3>各黨拿下縣市數</h3>
+        <div id="evoTally"></div>
+        <h3>全國得票</h3>
+        <div id="evoVotes"></div>
+        <p class="note">顏色＝該縣市得票最高的政黨；顏色越深＝領先差距越大。總統選舉看的是該縣市誰得票最多。柯文哲、黃珊珊歸入民眾黨。</p>
+      </div>
+    </div>
+  </section>
+
   <section class="card">
     <div class="card-head">
       <h2 id="tableTitle">各縣市 × 各次選舉</h2>

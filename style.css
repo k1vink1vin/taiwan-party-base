@@ -133,3 +133,24 @@ td.sum.base { font-weight: 700; }
 .about li { margin-bottom: 4px; }
 .about b { color: var(--ink); }
 footer { padding: 20px 16px 40px; }
+
+/* 選舉結果演變 */
+.evo-bar { display: flex; align-items: center; gap: 12px; }
+.evo-bar input[type=range] { flex: 1; min-width: 0; accent-color: var(--ink); }
+.pill.play { min-width: 84px; justify-content: center; }
+.evo-ticks { position: relative; height: 18px; margin: 2px 8px 6px 104px; font-size: 11px; color: var(--muted); }
+.evo-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.evo-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
+@media (max-width: 760px) { .evo-body { grid-template-columns: minmax(0, 1fr); } .evo-ticks { display: none; } }
+.evo-map-wrap { position: relative; }
+.evo-map { aspect-ratio: 4 / 4.4; max-height: 560px; }
+.evo-label { position: absolute; right: 0; top: 0; text-align: right; pointer-events: none; }
+.evo-label .big { font-size: 30px; font-weight: 700; line-height: 1.1; }
+.evo-label .sub { font-size: 13px; color: var(--muted); }
+.evo-side h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 4px 0 8px; }
+.evo-side h3 + div { margin-bottom: 16px; }
+.tally-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 64px; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 6px; }
+.tally-row .track { height: 14px; background: var(--empty); border-radius: 3px; overflow: hidden; }
+.tally-row .fill { height: 100%; border-radius: 3px; transition: width .5s ease; }
+.tally-row .n { text-align: right; font-variant-numeric: tabular-nums; }
+.tally-row .n small { color: var(--muted); }
