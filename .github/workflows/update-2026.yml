@@ -1,0 +1,41 @@
+name: 更新 2026 開票資料（公視）
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-2026
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 已開票完畢就跳過
+        id: check
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          d = json.load(open("data/elections.json"))
+          e = next((x for x in d["elections"] if x["id"] == "L2026"), None)
+          done = bool(e and e.get("provisional", {}).get("done"))
+          print(f"done={'true' if done else 'false'}")
+          PY
+      - name: 抓公視即時開票
+        if: steps.check.outputs.done != 'true'
+        run: python3 scripts/fetch_2026_pts.py
+      - name: 有變動才 commit
+        if: steps.check.outputs.done != 'true'
+        run: |
+          if git diff --quiet data/elections.json; then echo "no change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add data/elections.json data/2026-mayors-pts.json
+          git commit -m "更新 2026 開票資料 $(date -u +%H:%M)Z"
+          git push
