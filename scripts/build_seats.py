@@ -148,6 +148,9 @@ def main():
     out = ROOT / "data" / "seats.json"
     out.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"→ {out} ({out.stat().st_size // 1024} KB)")
+    if (ROOT / "data" / "2026-cec-raw.json").exists() and not any(c["year"] == 2026 for c in result["councils"]):
+        import subprocess
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "fetch_2026_cec.py"), "--offline"], check=True)
 
 
 if __name__ == "__main__":

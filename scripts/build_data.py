@@ -248,10 +248,10 @@ def main():
     out = ROOT / "data" / "elections.json"
     out.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"→ {out} ({out.stat().st_size // 1024} KB)")
-    # 2026 中選會資料上架前，沿用公視即時開票（data/2026-mayors-pts.json）
-    if (ROOT / "data" / "2026-mayors-pts.json").exists() and not any(e["year"] == 2026 for e in result["elections"]):
+    # 2026 尚未收入選舉資料庫：沿用中選會計票網站抓下的結果（data/2026-cec-raw.json）
+    if (ROOT / "data" / "2026-cec-raw.json").exists() and not any(e["year"] == 2026 for e in result["elections"]):
         import subprocess
-        subprocess.run([sys.executable, str(ROOT / "scripts" / "fetch_2026_pts.py"), "--offline"], check=True)
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "fetch_2026_cec.py"), "--offline"], check=True)
 
 
 if __name__ == "__main__":
