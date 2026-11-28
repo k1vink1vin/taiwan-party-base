@@ -1,0 +1,414 @@
+/* 台灣政黨基本盤 — 前端 */
+(() => {
+  const NATION = "全國";
+  const PARTIES = [
+    { id: "KMT", name: "國民黨", color: "#1f57b5", members: ["KMT"] },
+    { id: "DPP", name: "民進黨", color: "#1d9a56", members: ["DPP"] },
+    { id: "TPP", name: "民眾黨", color: "#1aa6b0", members: ["TPP"] },
+    { id: "PFP", name: "親民黨", color: "#ee8a00", members: ["PFP"] },
+    { id: "NP", name: "新黨", color: "#c9a200", members: ["NP"] },
+    { id: "NPP", name: "時代力量", color: "#7d6b1e", members: ["NPP"] },
+    { id: "IND", name: "無黨籍", color: "#7f8590", members: ["IND"] },
+    { id: "BLUE", name: "泛藍", color: "#3866c9", members: ["KMT", "PFP", "NP", "NPSU"], bloc: true },
+    { id: "GREEN", name: "泛綠", color: "#25935a", members: ["DPP", "TSU"], bloc: true },
+  ];
+  const PARTY_NAME = { KMT: "國民黨", DPP: "民進黨", TPP: "民眾黨", PFP: "親民黨", NP: "新黨", NPP: "時代力量",
+    NPSU: "無黨團結聯盟", TSU: "台聯", IND: "無黨籍", OTH: "其他" };
+  const PARTY_COLOR = { KMT: "#1f57b5", DPP: "#1d9a56", TPP: "#1aa6b0", PFP: "#ee8a00", NP: "#c9a200",
+    NPP: "#7d6b1e", NPSU: "#b0603a", TSU: "#8a5a2b", IND: "#7f8590", OTH: "#a9adb5" };
+  const METRICS = [
+    { id: "elec", name: "佔選舉人數 %" },
+    { id: "share", name: "得票率 %" },
+    { id: "votes", name: "得票數" },
+  ];
+  const PRESETS = [
+    { id: "all", name: "全部", f: () => true },
+    { id: "pres", name: "只看總統", f: e => e.type === "president" },
+    { id: "local", name: "只看縣市長", f: e => e.type === "local" },
+    { id: "2008", name: "2008 年後", f: e => e.year >= 2008 },
+    { id: "2016", name: "2016 年後", f: e => e.year >= 2016 },
+  ];
+
+  const S = {
+    party: "KMT", metric: "elec", sel: new Set(), mapStat: "min", county: NATION,
+    sort: { key: "__order", asc: true }, chartMode: "all",
+  };
+  let D, E, COUNTIES, topo;
+  const $ = s => document.querySelector(s);
+  const tip = $("#tip");
+
+  /* ---------- 讀取 URL 狀態 ---------- */
+  function readHash() {
+    const p = new URLSearchParams(location.hash.slice(1));
+    if (p.get("p") && PARTIES.some(x => x.id === p.get("p"))) S.party = p.get("p");
+    if (p.get("m") && METRICS.some(x => x.id === p.get("m"))) S.metric = p.get("m");
+    if (p.get("c") && (COUNTIES.includes(p.get("c")) || p.get("c") === NATION)) S.county = p.get("c");
+    if (p.get("e")) {
+      const ids = p.get("e").split(",").filter(id => E.some(e => e.id === id));
+      if (ids.length) S.sel = new Set(ids);
+    }
+    if (p.get("s")) S.mapStat = p.get("s");
+  }
+  function writeHash() {
+    const p = new URLSearchParams();
+    p.set("p", S.party); p.set("m", S.metric); p.set("c", S.county); p.set("s", S.mapStat);
+    if (S.sel.size !== E.length) p.set("e", [...S.sel].join(","));
+    history.replaceState(null, "", "#" + p.toString());
+  }
+
+  /* ---------- 計算 ---------- */
+  function nationRow(e) {
+    const t = { electors: 0, voters: 0, valid: 0, invalid: 0, cands: [] };
+    for (const c of COUNTIES) {
+      const r = e.counties[c]; if (!r) continue;
+      t.electors += r.electors; t.voters += r.voters; t.valid += r.valid; t.invalid += r.invalid;
+      t.cands.push(...r.cands.map(x => ({ ...x, district: c })));
+    }
+    return t;
+  }
+  function row(e, county) { return county === NATION ? e.__nation : e.counties[county]; }
+  function partyVotes(r, members) {
+    let v = 0, any = false; const cs = [];
+    for (const c of r.cands) if (members.includes(c.party)) { v += c.votes; any = true; cs.push(c); }
+    return any ? { votes: v, cands: cs } : null;
+  }
+  function value(e, county, partyId = S.party, metric = S.metric) {
+    const r = row(e, county); if (!r) return null;
+    const p = PARTIES.find(x => x.id === partyId);
+    const pv = partyVotes(r, p.members); if (!pv) return null;
+    const v = metric === "votes" ? pv.votes : metric === "share" ? pv.votes / r.valid * 100 : pv.votes / r.electors * 100;
+    return { v, votes: pv.votes, r, cands: pv.cands };
+  }
+  function stats(county) {
+    const vals = selected().map(e => value(e, county)).filter(Boolean).map(x => x.v);
+    if (!vals.length) return { min: null, median: null, max: null, n: 0 };
+    return { min: d3.min(vals), median: d3.median(vals), max: d3.max(vals), n: vals.length };
+  }
+  const selected = () => E.filter(e => S.sel.has(e.id));
+  const party = () => PARTIES.find(x => x.id === S.party);
+  const fmt = v => v == null ? "—" : S.metric === "votes" ? d3.format(",")(Math.round(v)) : v.toFixed(1);
+  const fmtPct = v => (v * 100).toFixed(1) + "%";
+  const typeName = t => t === "president" ? "總統" : "縣市長";
+
+  function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function colorScale(maxV) {
+    const lo = cssVar("--empty") || "#f0efea";
+    const interp = d3.interpolateLab(lo, party().color);
+    return v => v == null ? null : interp(Math.max(0, Math.min(1, v / (maxV || 1))) * 0.92 + 0.08);
+  }
+  function inkFor(bg) {
+    const c = d3.lab(bg); return c.l < 58 ? "#fff" : "#1d1f24";
+  }
+
+  /* ---------- 控制項 ---------- */
+  function pill(label, { checked, role = "radio", onClick, html }) {
+    const b = document.createElement("button");
+    b.className = "pill"; b.type = "button";
+    b.setAttribute("role", role === "radio" ? "radio" : "button");
+    if (role === "radio") b.setAttribute("aria-checked", checked ? "true" : "false");
+    else b.setAttribute("aria-pressed", checked ? "true" : "false");
+    b.innerHTML = html || label; b.onclick = onClick; return b;
+  }
+  function renderControls() {
+    const ps = $("#partySeg"); ps.innerHTML = "";
+    PARTIES.forEach(p => ps.append(pill(p.name, {
+      checked: S.party === p.id, html: `<span class="dot" style="background:${p.color}"></span>${p.name}`,
+      onClick: () => { S.party = p.id; update(); },
+    })));
+    const ms = $("#metricSeg"); ms.innerHTML = "";
+    METRICS.forEach(m => ms.append(pill(m.name, { checked: S.metric === m.id, onClick: () => { S.metric = m.id; update(); } })));
+    const pr = $("#presets"); pr.innerHTML = "";
+    PRESETS.forEach(p => {
+      const ids = E.filter(p.f).map(e => e.id);
+      const on = ids.length === S.sel.size && ids.every(id => S.sel.has(id));
+      const b = pill(p.name, { role: "button", checked: on, onClick: () => { S.sel = new Set(ids); update(); } });
+      b.classList.add("ghost"); pr.append(b);
+    });
+    const ch = $("#elecChips"); ch.innerHTML = "";
+    E.forEach(e => ch.append(pill(e.label, {
+      role: "button", checked: S.sel.has(e.id),
+      html: `<span class="${e.type === "president" ? "dot" : "sq"}" style="background:currentColor;opacity:.55"></span>${e.label}`,
+      onClick: () => {
+        if (S.sel.has(e.id)) { if (S.sel.size > 1) S.sel.delete(e.id); } else S.sel.add(e.id);
+        update();
+      },
+    })));
+    const ms2 = $("#mapStat"); const opts = [["min", "基本盤（最低）"], ["median", "中位數"], ["max", "最高"]]
+      .concat(E.map(e => [e.id, e.label]));
+    ms2.innerHTML = opts.map(([v, n]) => `<option value="${v}" ${S.mapStat === v ? "selected" : ""}>${n}</option>`).join("");
+    ms2.onchange = () => { S.mapStat = ms2.value; update(); };
+    const cs = $("#countySel");
+    cs.innerHTML = [NATION, ...COUNTIES].map(c => `<option ${S.county === c ? "selected" : ""}>${c}</option>`).join("");
+    cs.onchange = () => { S.county = cs.value; update(); };
+    const co = $("#chartOpts"); co.innerHTML = "";
+    [["all", "總統＋縣市長"], ["president", "只看總統"], ["local", "只看縣市長"]].forEach(([id, n]) =>
+      co.append(pill(n, { checked: S.chartMode === id, onClick: () => { S.chartMode = id; update(); } })));
+  }
+
+  /* ---------- 表格 ---------- */
+  function renderTable() {
+    const els = selected();
+    const p = party();
+    $("#tableTitle").textContent = `${p.name}：各縣市 × 各次選舉（${METRICS.find(m => m.id === S.metric).name}）`;
+    const rows = [NATION, ...COUNTIES].map((c, i) => {
+      const cells = els.map(e => value(e, c));
+      return { c, i, cells, st: stats(c) };
+    });
+    const allV = rows.filter(r => r.c !== NATION).flatMap(r => r.cells.filter(Boolean).map(x => x.v));
+    const maxV = S.metric === "votes" ? d3.max(allV) : Math.max(d3.max(allV) || 0, 10);
+    const col = colorScale(maxV);
+
+    const { key, asc } = S.sort;
+    const body = rows.filter(r => r.c !== NATION);
+    const getK = r => key === "__order" ? r.i : key === "__name" ? r.c
+      : ["min", "median", "max"].includes(key) ? r.st[key]
+      : (r.cells[els.findIndex(e => e.id === key)] || {}).v;
+    body.sort((a, b) => {
+      const x = getK(a), y = getK(b);
+      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+      return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1);
+    });
+    const ordered = [rows[0], ...body];
+
+    const th = (k, html, cls = "") => {
+      const s = S.sort.key === k ? ` sorted${S.sort.asc ? " asc" : ""}` : "";
+      const m = S.mapStat === k ? " mapcol" : "";
+      return `<th data-k="${k}" class="${cls}${s}${m}">${html}</th>`;
+    };
+    let h = "<thead><tr>" + th("__name", "縣市");
+    els.forEach(e => {
+      const [yr] = e.label.split(" ");
+      h += th(e.id, `<span class="yr">${yr}</span><span class="ty"><span class="${e.type === "president" ? "dot" : "sq"}" style="background:currentColor"></span>${typeName(e.type)}</span>`);
+    });
+    h += th("min", "基本盤<br><span class='ty'>最低</span>", "sum") + th("median", "中位數", "") + th("max", "最高", "") + "</tr></thead><tbody>";
+    for (const r of ordered) {
+      const cls = (r.c === NATION ? "nation " : "") + (r.c === S.county ? "sel" : "");
+      h += `<tr class="${cls}" data-c="${r.c}"><td>${r.c}</td>`;
+      r.cells.forEach((x, j) => {
+        if (!x) { h += `<td class="cell na" data-e="${els[j].id}">—</td>`; return; }
+        const bg = r.c === NATION && S.metric === "votes" ? null : col(x.v);
+        const st = bg ? `background:${bg};color:${inkFor(bg)}` : "";
+        h += `<td class="cell" style="${st}" data-e="${els[j].id}">${fmt(x.v)}</td>`;
+      });
+      const sc = v => { if (v == null || (r.c === NATION && S.metric === "votes")) return ""; const bg = col(v); return `background:${bg};color:${inkFor(bg)}`; };
+      h += `<td class="sum base" style="${sc(r.st.min)}">${fmt(r.st.min)}</td><td style="${sc(r.st.median)}">${fmt(r.st.median)}</td><td style="${sc(r.st.max)}">${fmt(r.st.max)}</td></tr>`;
+    }
+    h += "</tbody>";
+    const t = $("#tbl"); t.innerHTML = h;
+    t.querySelectorAll("th").forEach(el => el.onclick = () => {
+      const k = el.dataset.k;
+      if (S.sort.key === k) S.sort.asc = !S.sort.asc; else S.sort = { key: k, asc: k === "__name" };
+      if (k !== "__name") S.mapStat = k;
+      update();
+    });
+    t.querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => { S.county = tr.dataset.c; update(); });
+    t.querySelectorAll("td.cell").forEach(td => {
+      td.onmousemove = ev => {
+        const e = E.find(x => x.id === td.dataset.e); const c = td.parentElement.dataset.c;
+        showTip(ev, cellTip(e, c));
+      };
+      td.onmouseleave = hideTip;
+    });
+    $("#tableNote").textContent = `顏色深淺：0 → ${fmt(maxV)}。「—」= 該黨在此次選舉未提名候選人，不列入基本盤計算。` +
+      (p.bloc ? ` ${p.name} = ${p.members.map(m => PARTY_NAME[m]).join("＋")}。` : "");
+  }
+
+  function cellTip(e, c) {
+    const r = row(e, c); const p = party();
+    const x = value(e, c, S.party, "elec");
+    let h = `<b>${c}｜${e.label}</b><div class="muted">選舉人數 ${d3.format(",")(r.electors)}・投票率 ${fmtPct(r.voters / r.electors)}</div>`;
+    if (!x) return h + `<div>${p.name}未提名</div>`;
+    h += `<div class="row"><span>${p.name}得票</span><b>${d3.format(",")(x.votes)}</b></div>`;
+    h += `<div class="row"><span>佔選舉人數</span><b>${(x.votes / r.electors * 100).toFixed(1)}%</b></div>`;
+    h += `<div class="row"><span>得票率</span><b>${(x.votes / r.valid * 100).toFixed(1)}%</b></div>`;
+    if (c !== NATION) h += `<div class="muted" style="margin-top:4px">${x.cands.map(k => k.name + (k.district ? `（${k.district}）` : "") + (k.elected ? " ✓" : "")).join("、")}</div>`;
+    return h;
+  }
+
+  /* ---------- 地圖 ---------- */
+  function mapValue(c) {
+    if (["min", "median", "max"].includes(S.mapStat)) return stats(c)[S.mapStat];
+    const e = E.find(x => x.id === S.mapStat); const x = e && value(e, c); return x ? x.v : null;
+  }
+  function renderMap() {
+    const el = $("#map");
+    const w = el.clientWidth || 400, h = el.clientHeight || 460;
+    const feats = topojson.feature(topo, topo.objects.counties).features;
+    const OUTER = { "09007": "連江縣", "09020": "金門縣" };
+    const mainF = feats.filter(f => !OUTER[f.properties.COUNTYCODE]);
+    const iw = Math.min(110, w * 0.24), ih = Math.min(84, h * 0.17);
+    const boxes = { "09007": [6, 6, iw, ih], "09020": [6, 12 + ih, iw, ih] };
+    const mainProj = d3.geoMercator().fitExtent([[iw * 0.55, 6], [w - 6, h - 6]], { type: "FeatureCollection", features: mainF });
+    const paths = { main: d3.geoPath(mainProj) };
+    for (const [code, [bx, by, bw, bh]] of Object.entries(boxes)) {
+      const f = feats.find(x => x.properties.COUNTYCODE === code);
+      paths[code] = d3.geoPath(d3.geoMercator().fitExtent([[bx + 8, by + 16], [bx + bw - 8, by + bh - 6]], f));
+    }
+    const pathOf = d => paths[d.properties.COUNTYCODE] || paths.main;
+    const path = d => pathOf(d)(d);
+    path.centroid = d => pathOf(d).centroid(d);
+    const vals = COUNTIES.map(mapValue).filter(v => v != null);
+    const maxV = S.metric === "votes" ? d3.max(vals) : Math.max(d3.max(vals) || 0, 10);
+    const col = colorScale(maxV);
+    const p = party();
+    const statName = { min: "基本盤（最低）", median: "中位數", max: "最高" }[S.mapStat] || E.find(e => e.id === S.mapStat)?.label;
+    $("#mapTitle").textContent = `${p.name}・${statName}`;
+    const svg = d3.select(el).selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${w} ${h}`);
+    svg.selectAll("rect.inset").data(Object.entries(boxes)).join("rect").attr("class", "inset")
+      .attr("x", d => d[1][0]).attr("y", d => d[1][1]).attr("width", d => d[1][2]).attr("height", d => d[1][3]).attr("rx", 6);
+    svg.selectAll("text.inset-l").data(Object.entries(boxes)).join("text").attr("class", "inset-l")
+      .attr("x", d => d[1][0] + 6).attr("y", d => d[1][1] + 12).text(d => OUTER[d[0]]);
+    svg.selectAll("path.county").data(feats, d => d.properties.COUNTYCODE).join("path")
+      .attr("class", d => "county" + (norm(d.properties.COUNTYNAME) === S.county ? " sel" : ""))
+      .attr("d", path)
+      .attr("fill", d => col(mapValue(norm(d.properties.COUNTYNAME))) || cssVar("--empty"))
+      .on("mousemove", (ev, d) => {
+        const c = norm(d.properties.COUNTYNAME); const st = stats(c);
+        const v = mapValue(c);
+        showTip(ev, `<b>${c}</b><div class="row"><span>${statName}</span><b>${fmt(v)}</b></div>` +
+          `<div class="muted">基本盤 ${fmt(st.min)}・中位 ${fmt(st.median)}・最高 ${fmt(st.max)}（${st.n} 次）</div>`);
+      })
+      .on("mouseleave", hideTip)
+      .on("click", (ev, d) => { S.county = norm(d.properties.COUNTYNAME); update(); });
+    svg.selectAll("path.county.sel").raise();
+    const lbl = feats.filter(f => mapValue(norm(f.properties.COUNTYNAME)) != null);
+    svg.selectAll("text.val").data(lbl, d => d.properties.COUNTYCODE).join("text").attr("class", "val")
+      .attr("x", d => path.centroid(d)[0]).attr("y", d => path.centroid(d)[1])
+      .attr("text-anchor", "middle").attr("dy", "0.35em")
+      .text(d => S.metric === "votes" ? "" : fmt(mapValue(norm(d.properties.COUNTYNAME))));
+    $("#legend").innerHTML = `<span>0</span><span class="bar" style="background:linear-gradient(90deg,${col(0)},${col(maxV / 2)},${col(maxV)})"></span><span>${fmt(maxV)}</span>` +
+      `<span>${METRICS.find(m => m.id === S.metric).name}・${selected().length} 次選舉</span>`;
+  }
+  const norm = s => s.replace(/台/g, "臺");
+
+  /* ---------- 趨勢圖 ---------- */
+  function renderChart() {
+    const el = $("#chart"); const w = el.clientWidth || 600, h = el.clientHeight || 360;
+    const m = { t: 12, r: 64, b: 28, l: S.metric === "votes" ? 64 : 40 };
+    const c = S.county;
+    $("#detailTitle").textContent = `${c}・${METRICS.find(x => x.id === S.metric).name}`;
+    const els = E.filter(e => S.chartMode === "all" || e.type === S.chartMode).sort((a, b) => a.year - b.year);
+    const showIds = ["KMT", "DPP", "TPP"]; if (!showIds.includes(S.party)) showIds.push(S.party);
+    const series = [];
+    for (const pid of showIds) {
+      const p = PARTIES.find(x => x.id === pid);
+      for (const typ of ["president", "local"]) {
+        const pts = els.filter(e => e.type === typ).map(e => ({ e, x: value(e, c, pid) })).filter(d => d.x);
+        if (pts.length) series.push({ p, typ, pts: pts.map(d => ({ year: d.e.year, v: d.x.v, e: d.e, x: d.x })) });
+      }
+    }
+    if (S.metric === "elec") {
+      for (const typ of ["president", "local"]) {
+        const pts = els.filter(e => e.type === typ).map(e => { const r = row(e, c); return { year: e.year, v: (1 - r.voters / r.electors) * 100, e, abst: true }; });
+        if (pts.length) series.push({ p: { id: "ABS", name: "未投票", color: cssVar("--muted") }, typ, pts });
+      }
+    }
+    const x = d3.scaleLinear().domain([1995, 2025]).range([m.l, w - m.r]);
+    const ymax = d3.max(series.flatMap(s => s.pts.map(p => p.v))) || 1;
+    const y = d3.scaleLinear().domain([0, S.metric === "votes" ? ymax * 1.08 : Math.min(100, Math.ceil(ymax / 10) * 10)]).nice().range([h - m.b, m.t]);
+    const svg = d3.select(el).selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${w} ${h}`);
+    svg.selectAll("*").remove();
+    const yf = S.metric === "votes" ? d3.format("~s") : d => d + "%";
+    svg.append("g").selectAll("line").data(y.ticks(5)).join("line").attr("class", "grid-line")
+      .attr("x1", m.l).attr("x2", w - m.r).attr("y1", d => y(d)).attr("y2", d => y(d));
+    svg.append("g").attr("class", "axis").attr("transform", `translate(0,${h - m.b})`)
+      .call(d3.axisBottom(x).tickValues([1996, 2000, 2004, 2008, 2012, 2016, 2020, 2024]).tickFormat(d3.format("d")).tickSizeOuter(0));
+    svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(yf).tickSize(0)).select(".domain").remove();
+    const line = d3.line().x(d => x(d.year)).y(d => y(d.v));
+    const labels = [];
+    for (const s of series) {
+      const g = svg.append("g");
+      const isSel = s.p.id === S.party;
+      g.append("path").attr("d", line(s.pts)).attr("fill", "none").attr("stroke", s.p.color)
+        .attr("stroke-width", isSel ? 2.5 : 1.6).attr("stroke-dasharray", s.typ === "local" ? "5 4" : null)
+        .attr("opacity", s.p.id === "ABS" ? 0.55 : 1);
+      const sz = isSel ? 7 : 5.5;
+      g.selectAll(".pt").data(s.pts).join(s.typ === "president" ? "circle" : "rect")
+        .attr("class", "pt").attr("fill", s.p.color).attr("stroke", cssVar("--card")).attr("stroke-width", 1.5)
+        .attr("opacity", s.p.id === "ABS" ? 0.7 : 1)
+        .each(function (d) {
+          const n = d3.select(this);
+          if (s.typ === "president") n.attr("cx", x(d.year)).attr("cy", y(d.v)).attr("r", sz / 2 + 0.5);
+          else n.attr("x", x(d.year) - sz / 2).attr("y", y(d.v) - sz / 2).attr("width", sz).attr("height", sz);
+        })
+        .on("mousemove", (ev, d) => showTip(ev, d.abst
+          ? `<b>${c}｜${d.e.label}</b><div class="row"><span>未投票</span><b>${d.v.toFixed(1)}%</b></div>`
+          : chartTip(d.e, c, s.p.id)))
+        .on("mouseleave", hideTip);
+      const last = s.pts[s.pts.length - 1];
+      if (s.typ === (S.chartMode === "local" ? "local" : "president") || !series.some(o => o.p.id === s.p.id && o.typ === "president")) {
+        labels.push({ x: x(last.year) + 8, y: y(last.v), s, isSel });
+      }
+    }
+    labels.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 14) labels[i].y = labels[i - 1].y + 14;
+    for (const l of labels) {
+      svg.append("text").attr("x", l.x).attr("y", l.y).attr("dy", "0.35em")
+        .attr("fill", l.s.p.color).attr("font-size", 12).attr("font-weight", l.isSel ? 700 : 500).text(l.s.p.name);
+    }
+  }
+  function chartTip(e, c, pid) {
+    const r = row(e, c); const p = PARTIES.find(x => x.id === pid); const x = value(e, c, pid, "elec");
+    let h = `<b>${c}｜${e.label}</b><div class="row"><span>${p.name}</span><b>${d3.format(",")(x.votes)} 票</b></div>` +
+      `<div class="row"><span>佔選舉人數</span><b>${(x.votes / r.electors * 100).toFixed(1)}%</b></div>` +
+      `<div class="row"><span>得票率</span><b>${(x.votes / r.valid * 100).toFixed(1)}%</b></div>`;
+    if (c !== NATION) h += `<div class="muted">${x.cands.map(k => k.name + (k.district ? `（${k.district}）` : "")).join("、")}</div>`;
+    return h;
+  }
+
+  /* ---------- 候選人明細 ---------- */
+  function renderCands() {
+    const c = S.county;
+    $("#candTitle").textContent = `${c}・候選人明細`;
+    const els = [...E].sort((a, b) => b.year - a.year || (a.type === "president" ? -1 : 1));
+    let h = `<thead><tr><th>選舉</th><th>候選人</th><th>政黨</th><th class="num">得票數</th><th class="num">得票率</th><th class="num">佔選舉人數</th><th></th></tr></thead><tbody>`;
+    for (const e of els) {
+      const r = row(e, c); if (!r) continue;
+      let cands = r.cands;
+      if (c === NATION) {
+        if (e.type !== "president") continue;
+        const agg = {}; r.cands.forEach(k => { const a = agg[k.name] ||= { ...k, votes: 0 }; a.votes += k.votes; });
+        cands = Object.values(agg).sort((a, b) => b.votes - a.votes);
+      }
+      const maxVotes = d3.max(cands, k => k.votes);
+      cands.forEach((k, i) => {
+        h += `<tr>`;
+        if (i === 0) h += `<td rowspan="${cands.length}" style="vertical-align:top"><b>${e.label}</b><br><span class="hint">選舉人 ${d3.format(",")(r.electors)}<br>投票率 ${fmtPct(r.voters / r.electors)}</span></td>`;
+        const share = k.votes / r.valid, el = k.votes / r.electors;
+        h += `<td class="${k.elected ? "win" : ""}">${k.name}${k.district && c !== NATION ? ` <span class="hint">${k.district}</span>` : ""}</td>` +
+          `<td><span class="dot" style="background:${PARTY_COLOR[k.party]}"></span> ${k.party === "OTH" ? k.partyName : PARTY_NAME[k.party]}</td>` +
+          `<td class="num">${d3.format(",")(k.votes)}</td><td class="num">${fmtPct(share)}</td><td class="num">${fmtPct(el)}</td>` +
+          `<td><span class="bar" style="width:${Math.round(k.votes / maxVotes * 80)}px;background:${PARTY_COLOR[k.party]}"></span>${k.elected ? " 當選" : ""}</td></tr>`;
+      });
+    }
+    $("#candTbl").innerHTML = h + "</tbody>";
+  }
+
+  /* ---------- tooltip ---------- */
+  function showTip(ev, html) {
+    tip.innerHTML = html; tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    let x = ev.clientX + 14, y = ev.clientY + 14;
+    if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 14;
+    if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - 14;
+    tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+  }
+  function hideTip() { tip.hidden = true; }
+
+  function update() {
+    renderControls(); renderTable(); renderMap(); renderChart(); renderCands(); writeHash();
+  }
+
+  Promise.all([fetch("data/elections.json").then(r => r.json()), fetch("data/counties-10t.json").then(r => r.json())])
+    .then(([d, t]) => {
+      D = d; topo = t; COUNTIES = d.counties;
+      E = d.elections.sort((a, b) => a.year - b.year || (a.type === "president" ? -1 : 1));
+      E.forEach(e => e.__nation = nationRow(e));
+      S.sel = new Set(E.map(e => e.id));
+      readHash();
+      update();
+      let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { renderMap(); renderChart(); }, 150); });
+      matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", update);
+    })
+    .catch(err => { document.querySelector("main").insertAdjacentHTML("afterbegin", `<p class="card">資料載入失敗：${err}</p>`); });
+})();
