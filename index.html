@@ -183,12 +183,61 @@
     <div class="table-scroll"><table id="townDetail" class="cand"></table></div>
   </section>
 
+  <!-- 投票率 -->
+  <section class="card" id="c-turnHead" hidden>
+    <div class="card-head">
+      <h2 class="local-title">投票率</h2>
+      <span class="hint">投票率＝投票數 ÷ 選舉人數</span>
+    </div>
+    <div class="kpis" id="turnKpis"></div>
+  </section>
+
+  <section class="card" id="c-turnTrend" hidden>
+    <div class="card-head">
+      <h2 id="turnTrendTitle">投票率趨勢</h2>
+      <div class="head-tools"><select id="turnCountySel" aria-label="比較縣市"></select></div>
+    </div>
+    <div id="turnChart" class="chart"></div>
+    <div class="seat-legend" id="turnChartLegend"></div>
+  </section>
+
+  <section class="card" id="c-turnMap" hidden>
+    <div class="card-head">
+      <h2 id="turnMapTitle">各縣市投票率</h2>
+      <div class="head-tools">
+        <select id="turnElSel" aria-label="選擇選舉"></select>
+        <div class="seg" id="turnMode" role="radiogroup"></div>
+      </div>
+    </div>
+    <div class="towns-grid">
+      <div>
+        <div id="turnMapEl" class="map"></div>
+        <div id="turnLegend" class="legend"></div>
+      </div>
+      <div>
+        <h3>縣市排名</h3>
+        <div id="turnRank"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="c-turnTable" hidden>
+    <div class="card-head">
+      <h2>縣市 × 選舉 投票率</h2>
+      <span class="hint">點欄位排序、點縣市在上方比較</span>
+    </div>
+    <div class="chips" id="turnTypes" style="margin-bottom:12px"></div>
+    <div class="table-scroll tall"><table id="turnTbl"></table></div>
+    <p class="note" id="turnNote"></p>
+  </section>
+
   <!-- 資料說明 -->
   <section class="card about" id="c-about" hidden>
     <h2>資料說明</h2>
     <h3>怎麼用</h3>
     <ul>
       <li><b>中央選情</b>：總統、立委不分區政黨票、立法院席次的全國結果與趨勢，以及各縣市在中央選舉的表現比較。</li>
+      <li><b>投票率</b>：各次總統、立委不分區、縣市長選舉的全國與各縣市投票率，可看趨勢、排名、與全國的差距。</li>
       <li><b>鄉鎮市長</b>：各屆鄉鎮市長的政黨版圖、各縣市當選數，以及單一縣市每個鄉鎮的歷屆當選人與得票。</li>
       <li><b>地方選情</b>：選一個縣市，合看它的縣市長、議會、區域立委，以及中央選舉（總統、不分區）在當地的得票，判斷各黨在地基本盤。</li>
       <li>網址會記住分頁、縣市與篩選條件，可以直接分享。</li>
@@ -198,6 +247,7 @@
       <li><b>佔選舉人數</b>：得票數 ÷ 選舉人數（含沒去投票的人），比得票率更能看出一個政黨實際動員到的支持者規模。</li>
       <li><b>基本盤</b>：在所選的選舉中，該政黨「佔選舉人數比例」的<b>最低值</b>——逆風時仍然會出來投給它的人。另列中位數／最高值供參考。該黨未提名的選舉不納入（顯示「—」）。</li>
       <li><b>陣營</b>：泛藍 = 國民黨＋親民黨＋新黨＋無黨團結聯盟＋泛藍無黨籍；泛綠 = 民進黨＋台灣團結聯盟＋泛綠無黨籍；泛民眾黨 = 民眾黨＋泛白無黨籍＋柯文哲（2014、2018 臺北市長，無黨籍）＋黃珊珊（2022 臺北市長，無黨籍）。其餘只按候選人登記政黨歸類，<b>不處理</b>政黨禮讓或支持無黨籍的情況（例：2000 年宋楚瑜以無黨籍參選；2014 年民進黨未在臺北市提名）。</li>
+      <li><b>投票率</b>：投票數 ÷ 選舉人數（含無效票）。縣市長的「全國」為各縣市加總；2014 年前直轄市長與縣市長不同日投票，合併計算。立委不分區投票率即當屆立委選舉投票率。</li>
       <li><b>無黨籍的傾向</b>：無黨籍候選人再分為「泛藍／泛綠／泛白（民眾黨）／未知」。依據是同一人（同縣市、同姓名）在本資料庫其他選舉（縣市長、議員、區域立委、鄉鎮市長，1994–2026）<b>以政黨身分參選</b>的紀錄，取年份最接近的一筆：國民黨、親民黨、新黨、無黨團結聯盟 → 泛藍；民進黨、台聯、時代力量、台灣基進 → 泛綠；民眾黨 → 泛白；從未以政黨身分參選者為「未知」。另有人工指定（柯文哲、黃珊珊 → 泛白）。這是機械式判斷：同縣市同名同姓者可能誤判，脫黨參選者會依舊黨籍歸類（例：2010 楊秋興依 2005 民進黨紀錄歸泛綠）。滑鼠移到候選人可看判斷依據；可在 <code>data/leaning-overrides.json</code> 人工修正。</li>
       <li>泛藍／泛綠／泛民眾黨陣營計算時，包含對應傾向的無黨籍候選人；「無黨籍」選項則為全部無黨籍加總。</li>
     </ul>
