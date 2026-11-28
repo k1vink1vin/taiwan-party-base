@@ -21,6 +21,11 @@
 - 立法院各屆席次，點屆次看各縣市區域立委
 - 各縣市比較：基本盤地圖＋縣市 × 選舉熱度表
 
+**鄉鎮市長**
+- 1998–2026 各屆鄉鎮市長（2014 起含直轄市山地原住民區長）：各黨當選鄉鎮數、歷屆變化、選情指標
+- 鄉鎮版圖地圖（依當選政黨著色，顏色深淺＝領先差距）、各縣市當選數
+- 單一縣市每個鄉鎮的歷屆當選人矩陣與當屆明細（得票、次高票、差距、投票率）
+
 **地方選情**（選一個縣市）
 - 縣市概況：最新縣市長、總統與不分區在當地的結果、議會與區域立委席次
 - 政黨實力表：總統／不分區／縣市長三類選舉的基本盤（最低）、最高、最近
@@ -37,9 +42,10 @@
 python3 scripts/build_data.py        # 自動下載 votedata.zip 到 .cache/ 後解析
 python3 scripts/build_seats.py       # 計算議會、立法院席次 → data/seats.json
 python3 scripts/fetch_2026_cec.py    # 2026 九合一（中選會計票網站；選舉資料庫收錄前暫用）
+python3 scripts/build_towns.py       # 鄉鎮市長 1998–2026 → data/towns.json
 ```
 
-- 地圖：[taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT）
+- 地圖：[taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT），縣市與鄉鎮界
 
 ## 本機預覽
 

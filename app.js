@@ -33,9 +33,10 @@
       layout: ["centralKpi", "chartCard", "evo", "seats", "compare", "cands"] },
     local: { name: "地方選情", types: ["president", "party", "local"],
       layout: ["localHead", "localBase", "chartCard", "seats", "evo", "compare", "cands"] },
+    towns: { name: "鄉鎮市長", types: [], layout: ["townsHead", "townsMap", "townsCounty"] },
     about: { name: "資料說明", types: [], layout: ["about"] },
   };
-  const ALL_COMPS = ["centralKpi", "localHead", "localBase", "chartCard", "evo", "seats", "compare", "cands", "about"];
+  const ALL_COMPS = ["centralKpi", "localHead", "localBase", "chartCard", "evo", "seats", "compare", "cands", "townsHead", "townsMap", "townsCounty", "about"];
   const PRESETS = [
     { id: "all", name: "全部", f: () => true },
     { id: "pres", name: "只看總統", f: e => e.type === "president" },
@@ -56,14 +57,14 @@
   const S = {
     view: "central", party: "KMT", metric: "both", sel: new Set(), mapStat: "min",
     cC: NATION, cL: "臺北市", sort: { key: "__order", asc: true },
-    chart: { central: "president", local: "all" }, seatTab: "county",
+    chart: { central: "president", local: "all" }, seatTab: "county", tYear: null, cT: null,
   };
-  let E, COUNTIES, topo, SEATS, laidOut = null;
+  let E, COUNTIES, topo, SEATS, TOWNS = null, townTopo = null, townsLoading = false, laidOut = null;
   const $ = s => document.querySelector(s);
   const tip = $("#tip");
 
   /* ---------- 小工具 ---------- */
-  const cur = () => S.view === "local" ? S.cL : S.cC;
+  const cur = () => S.view === "local" ? S.cL : S.view === "towns" ? S.cT : S.cC;
   const allowed = e => VIEWS[S.view].types.includes(e.type);
   const norm = s => s.replace(/台/g, "臺");
   const fmtN = v => d3.format(",")(Math.round(v));
@@ -84,14 +85,16 @@
   }
   const colorScale = maxV => scaleFor(party().color, maxV);
   function setCounty(c) {
-    if (S.view === "local") { if (c === NATION) return; S.cL = c; } else S.cC = c;
+    if (S.view === "local") { if (c === NATION) return; S.cL = c; }
+    else if (S.view === "towns") S.cT = c;
+    else S.cC = c;
     update();
   }
   function setView(v, county) {
     if (!VIEWS[v]) return;
     stopEvo();
     S.view = v;
-    if (county) { if (v === "local") S.cL = county; else S.cC = county; }
+    if (county) { if (v === "local") S.cL = county; else if (v === "towns") S.cT = county; else S.cC = county; }
     EVO.idx = -1;
     update();
     window.scrollTo({ top: 0 });
@@ -104,7 +107,12 @@
     if (p.get("p") && PARTIES.some(x => x.id === p.get("p"))) S.party = p.get("p");
     if (p.get("m") && METRICS.some(x => x.id === p.get("m"))) S.metric = p.get("m");
     const c = p.get("c");
-    if (c && (COUNTIES.includes(c) || c === NATION)) { if (S.view === "local") { if (c !== NATION) S.cL = c; } else S.cC = c; }
+    if (c && (COUNTIES.includes(c) || c === NATION)) {
+      if (S.view === "local") { if (c !== NATION) S.cL = c; }
+      else if (S.view === "towns") { if (c !== NATION) S.cT = c; }
+      else S.cC = c;
+    }
+    if (p.get("y")) S.tYear = p.get("y");
     if (p.get("e")) {
       const ids = p.get("e").split(",").filter(id => E.some(e => e.id === id));
       if (ids.length) S.sel = new Set(ids);
@@ -114,7 +122,10 @@
   function writeHash() {
     const p = new URLSearchParams();
     p.set("v", S.view);
-    if (S.view !== "about") {
+    if (S.view === "towns") {
+      if (S.tYear) p.set("y", S.tYear);
+      if (S.cT) p.set("c", S.cT);
+    } else if (S.view !== "about") {
       p.set("c", cur()); p.set("p", S.party); p.set("m", S.metric); p.set("s", S.mapStat);
       if (S.sel.size !== E.length) p.set("e", [...S.sel].join(","));
     }
@@ -787,6 +798,167 @@
     seatTip(main); seatTip(det);
   }
 
+  /* ---------- 鄉鎮市長 ---------- */
+  const townBase = n => norm(n).replace(/[市鎮鄉區]$/, "");
+  const townKey = (c, t) => norm(c) + "|" + townBase(t);
+  function townWinner(t) {
+    const s = [...t.cands].sort((a, b) => b.votes - a.votes);
+    const w = s.find(k => k.elected) || s[0];
+    const second = s.find(k => k !== w);
+    const valid = t.valid || d3.sum(s, k => k.votes);
+    return { k: w, second, margin: second ? (w.votes - second.votes) / valid : 1, share: w.votes / valid, valid };
+  }
+  const tParty = k => k.party;
+  const tPartyName = k => k.party === "OTH" ? k.partyName : PARTY_NAME[k.party];
+  const townColor = (w, lo) => d3.interpolateLab(lo, PARTY_COLOR[tParty(w.k)] || PARTY_COLOR.OTH)(0.35 + Math.min(w.margin / 0.4, 1) * 0.65);
+  const TOWN_ORDER = ["KMT", "DPP", "TPP", "PFP", "NP", "NPSU", "TSU", "NPP", "IND", "OTH"];
+  function tallyTowns(list) {
+    const m = d3.rollup(list, v => v.length, t => townWinner(t).k.party);
+    const oth = new Map();
+    list.forEach(t => { const k = townWinner(t).k; if (k.party === "OTH") oth.set(k.partyName, (oth.get(k.partyName) || 0) + 1); });
+    return TOWN_ORDER.filter(p => m.get(p)).flatMap(p => p === "OTH" ? [...oth].map(([n, k]) => ["OTH", n, k]) : [[p, PARTY_NAME[p], m.get(p)]]);
+  }
+  function loadTowns() {
+    if (TOWNS || townsLoading) return;
+    townsLoading = true;
+    Promise.all([fetch("data/towns.json").then(r => r.json()), fetch("data/towns-10t.json").then(r => r.json())])
+      .then(([d, t]) => {
+        TOWNS = d.elections; townTopo = t;
+        TOWNS.forEach(e => { e.__by = new Map(e.towns.map(x => [townKey(x.county, x.town), x])); });
+        if (!S.tYear || !TOWNS.some(e => e.id === S.tYear)) S.tYear = TOWNS[TOWNS.length - 1].id;
+        update();
+      })
+      .catch(err => { $("#townKpis").innerHTML = `<p>資料載入失敗：${err}</p>`; });
+  }
+  function townElection() { return TOWNS.find(e => e.id === S.tYear) || TOWNS[TOWNS.length - 1]; }
+  function renderTownsHead() {
+    if (!TOWNS) { $("#townKpis").innerHTML = `<p class="note">載入中…</p>`; loadTowns(); return; }
+    const e = townElection();
+    const ys = $("#townYears"); ys.innerHTML = "";
+    TOWNS.forEach(x => ys.append(pill(x.label, { checked: x.id === e.id, onClick: () => { S.tYear = x.id; update(); } })));
+    const tl = tallyTowns(e.towns); const n = e.towns.length;
+    const electors = d3.sum(e.towns, t => t.electors), voters = d3.sum(e.towns, t => t.voters);
+    const close = e.towns.filter(t => townWinner(t).second && townWinner(t).margin < 0.05).length;
+    const solo = e.towns.filter(t => t.cands.length === 1).length;
+    const ncand = d3.sum(e.towns, t => t.cands.length);
+    let h = `<div class="kpi" data-label="${e.label} 鄉鎮市長"><div class="k-title">${e.label} 各黨當選鄉鎮數・共 ${n}</div>${stackHTML(tl, n, true)}` +
+      `<div class="k-list">${tl.map(([c, nm, k]) => `<span><i class="dot" style="background:${PARTY_COLOR[c]}"></i>${nm} <b>${k}</b></span>`).join("")}</div>` +
+      `<div class="k-foot">選舉人 ${fmtN(electors)}・投票率 ${fmtPct(voters / electors)}</div></div>`;
+    h += `<div class="kpi"><div class="k-title">選情指標</div>` +
+      `<div class="kline small"><span>候選人數</span><b>${ncand}</b></div>` +
+      `<div class="kline small"><span>同額競選（只有 1 人）</span><b>${solo}</b></div>` +
+      `<div class="kline small"><span>差距 5% 以內的激戰</span><b>${close}</b></div>` +
+      `<div class="kline small"><span>平均每鄉鎮候選人</span><b>${(ncand / n).toFixed(1)}</b></div></div>`;
+    h += `<div class="kpi yr-rows"><div class="k-title">歷屆變化（點選切換）</div>` + TOWNS.map(x => {
+      const t2 = tallyTowns(x.towns);
+      return `<div class="seat-row ${x.id === e.id ? "on" : ""}" data-y="${x.id}" data-label="${x.label} 鄉鎮市長"><span class="seat-name">${x.label}</span>${stackHTML(t2, x.towns.length)}<span class="seat-total">${x.towns.length}</span></div>`;
+    }).join("") + `</div>`;
+    $("#townKpis").innerHTML = h;
+    $("#townKpis").querySelectorAll(".yr-rows .seat-row").forEach(r => r.onclick = () => { S.tYear = r.dataset.y; update(); });
+    seatTip($("#townKpis"));
+  }
+  function townTip(e, t) {
+    const w = townWinner(t);
+    return `<b>${t.county}${t.town}｜${e.label}</b><div class="muted">選舉人 ${fmtN(t.electors)}・投票率 ${fmtPct(t.voters / t.electors)}</div>` +
+      [...t.cands].sort((a, b) => b.votes - a.votes).slice(0, 4).map(k =>
+        `<div class="row"><span><span class="dot" style="background:${PARTY_COLOR[k.party]}"></span> ${k.name}${k.elected ? " ✓" : ""} <span class="muted">${tPartyName(k)}</span></span><b>${fmtPct(k.votes / w.valid)}</b></div>`).join("") +
+      (w.second ? `<div class="muted">差距 ${fmtPct(w.margin)}・${fmtN(w.k.votes - w.second.votes)} 票</div>` : `<div class="muted">同額競選</div>`);
+  }
+  function renderTownsMap() {
+    if (!TOWNS) return;
+    const e = townElection();
+    $("#townMapTitle").textContent = `${e.label} 鄉鎮版圖`;
+    const el = $("#townMap"); const w = el.clientWidth || 500, h = el.clientHeight || 580;
+    const feats = topojson.feature(townTopo, townTopo.objects.towns).features;
+    const OUTER = { "09007": "連江縣", "09020": "金門縣" };
+    const iw = Math.min(104, w * 0.23), ih = Math.min(80, h * 0.16);
+    const boxes = { "09007": [6, 6, iw, ih], "09020": [6, 12 + ih, iw, ih] };
+    const mainF = feats.filter(f => !OUTER[f.properties.COUNTYCODE]);
+    const paths = { main: d3.geoPath(d3.geoMercator().fitExtent([[iw * 0.58, 6], [w - 6, h - 6]], { type: "FeatureCollection", features: mainF })) };
+    for (const [code, [bx, by, bw, bh]] of Object.entries(boxes)) {
+      const fc = { type: "FeatureCollection", features: feats.filter(f => f.properties.COUNTYCODE === code) };
+      paths[code] = d3.geoPath(d3.geoMercator().fitExtent([[bx + 8, by + 16], [bx + bw - 8, by + bh - 6]], fc));
+    }
+    const pathOf = d => paths[d.properties.COUNTYCODE] || paths.main;
+    const lo = cssVar("--empty") || "#eee";
+    const svg = d3.select(el).selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${w} ${h}`);
+    drawInsets(svg, { boxes, OUTER });
+    const info = d => e.__by.get(townKey(d.properties.COUNTYNAME, d.properties.TOWNNAME));
+    svg.selectAll("path.town").data(feats, d => d.properties.TOWNCODE).join("path").attr("class", "town")
+      .attr("d", d => pathOf(d)(d))
+      .attr("fill", d => { const t = info(d); return t ? townColor(townWinner(t), lo) : lo; })
+      .on("mousemove", (ev, d) => {
+        const t = info(d);
+        showTip(ev, t ? townTip(e, t) : `<b>${norm(d.properties.COUNTYNAME)}${d.properties.TOWNNAME}</b><div class="muted">${e.label} 無鄉鎮市長選舉（區長為官派）</div>`);
+      })
+      .on("mouseleave", hideTip)
+      .on("click", (ev, d) => { S.cT = norm(d.properties.COUNTYNAME); update(); });
+    // 縣市界線＋選定縣市外框
+    const byCounty = d3.group(feats, f => f.properties.COUNTYCODE);
+    const borders = [...byCounty].map(([code, fs]) => ({ code, name: norm(fs[0].properties.COUNTYNAME),
+      geom: topojson.merge(townTopo, townTopo.objects.towns.geometries.filter(g => g.properties.COUNTYCODE === code)) }));
+    svg.selectAll("path.cborder").data(borders, d => d.code).join("path").attr("class", "cborder")
+      .attr("d", d => (paths[d.code] || paths.main)(d.geom));
+    svg.selectAll("path.csel").data(borders.filter(b => b.name === S.cT), d => d.code).join("path").attr("class", "csel")
+      .attr("d", d => (paths[d.code] || paths.main)(d.geom)).raise();
+    const used = new Set(e.towns.map(t => townWinner(t).k.party));
+    $("#townLegend").innerHTML = TOWN_ORDER.filter(p => used.has(p)).map(p =>
+      `<span><i class="dot" style="background:${PARTY_COLOR[p]}"></i>${p === "OTH" ? "其他政黨" : PARTY_NAME[p]}</span>`).join("") +
+      `<span>・顏色越深＝領先越多・灰＝無選舉</span>`;
+    // 各縣市當選數
+    const groups = d3.group(e.towns, t => t.county);
+    $("#townCounties").innerHTML = COUNTIES.filter(c => groups.get(c)).map(c => {
+      const list = groups.get(c); const tl = tallyTowns(list);
+      return `<div class="seat-row clickable ${S.cT === c ? "on" : ""}" data-c="${c}" data-label="${c} ${e.label} 鄉鎮市長"><span class="seat-name">${c}</span>${stackHTML(tl, list.length, true)}<span class="seat-total">${list.length}</span></div>`;
+    }).join("") || `<p class="note">無資料</p>`;
+    $("#townCounties").querySelectorAll(".seat-row.clickable").forEach(r => r.onclick = () => { S.cT = r.dataset.c; update(); });
+    seatTip($("#townCounties"));
+  }
+  function renderTownsCounty() {
+    if (!TOWNS) return;
+    const e = townElection();
+    const withData = COUNTIES.filter(c => TOWNS.some(x => x.towns.some(t => t.county === c)));
+    if (!S.cT || !withData.includes(S.cT)) S.cT = "宜蘭縣";
+    const c = S.cT;
+    $("#townCountyTitle").textContent = `${c}・鄉鎮市長`;
+    const sel = $("#townCountySel");
+    sel.innerHTML = withData.map(n => `<option ${n === c ? "selected" : ""}>${n}</option>`).join("");
+    sel.onchange = () => { S.cT = sel.value; update(); };
+    // 歷屆矩陣
+    const names = []; const seen = new Set();
+    [...TOWNS].reverse().forEach(x => x.towns.filter(t => t.county === c).forEach(t => { const b = townBase(t.town); if (!seen.has(b)) { seen.add(b); names.push(t.town); } }));
+    const lo = cssVar("--empty") || "#eee";
+    let h = `<thead><tr><th>鄉鎮</th>${TOWNS.map(x => `<th class="${x.id === e.id ? "mapcol" : ""}">${x.label}</th>`).join("")}</tr></thead><tbody>`;
+    for (const nm of names) {
+      h += `<tr><td>${nm}</td>`;
+      for (const x of TOWNS) {
+        const t = x.__by.get(townKey(c, nm));
+        if (!t) { h += `<td class="tm none">—</td>`; continue; }
+        const w = townWinner(t); const bg = townColor(w, lo);
+        h += `<td class="tm ${x.id === e.id ? "cur" : ""}" style="background:${bg};color:${inkFor(bg)}" data-y="${x.id}" data-t="${nm}"><b>${w.k.name}</b>${fmtPct(w.share)}</td>`;
+      }
+      h += `</tr>`;
+    }
+    const m = $("#townMatrix"); m.innerHTML = h + "</tbody>";
+    m.querySelectorAll("td.tm[data-y]").forEach(td => {
+      td.onmousemove = ev => { const x = TOWNS.find(y => y.id === td.dataset.y); showTip(ev, townTip(x, x.__by.get(townKey(c, td.dataset.t)))); };
+      td.onmouseleave = hideTip;
+    });
+    // 選定年度明細
+    const list = e.towns.filter(t => t.county === c);
+    $("#townDetailTitle").textContent = `${e.label} ${c} 各鄉鎮結果`;
+    let d = `<thead><tr><th>鄉鎮</th><th>當選人</th><th>政黨</th><th class="num">得票數</th><th class="num">得票率</th><th class="num">佔選舉人</th><th>次高票</th><th class="num">差距</th><th class="num">投票率</th></tr></thead><tbody>`;
+    if (!list.length) d += `<tr><td colspan="9">${e.label} ${c} 沒有鄉鎮市長選舉</td></tr>`;
+    for (const t of list) {
+      const w = townWinner(t);
+      d += `<tr><td>${t.town}</td><td class="win">${w.k.name}</td><td><span class="dot" style="background:${PARTY_COLOR[w.k.party]}"></span> ${tPartyName(w.k)}</td>` +
+        `<td class="num">${fmtN(w.k.votes)}</td><td class="num">${fmtPct(w.share)}</td><td class="num">${fmtPct(w.k.votes / t.electors)}</td>` +
+        `<td>${w.second ? `<span class="dot" style="background:${PARTY_COLOR[w.second.party]}"></span> ${w.second.name} <span class="hint">${fmtPct(w.second.votes / w.valid)}</span>` : `<span class="hint">同額競選</span>`}</td>` +
+        `<td class="num">${w.second ? fmtPct(w.margin) : "—"}</td><td class="num">${fmtPct(t.voters / t.electors)}</td></tr>`;
+    }
+    $("#townDetail").innerHTML = d + "</tbody>";
+  }
+
   /* ---------- tooltip ---------- */
   function showTip(ev, html) {
     tip.innerHTML = html; tip.hidden = false;
@@ -803,6 +975,7 @@
     centralKpi: renderCentralKpi, localHead: renderLocalHead, localBase: renderLocalBase,
     chartCard: renderChartCard, seats: renderSeats, cands: renderCands,
     compare: () => { renderControls(); renderMap(); renderTable(); },
+    townsHead: renderTownsHead, townsMap: renderTownsMap, townsCounty: renderTownsCounty,
   };
   function update() {
     hideTip();

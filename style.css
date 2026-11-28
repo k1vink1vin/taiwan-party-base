@@ -250,3 +250,23 @@ td .vv { display: block; font-size: 11px; opacity: .8; }
 .about ul { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
 .about li { margin-bottom: 6px; }
 .about b { color: var(--ink); }
+
+/* ---------- 鄉鎮市長 ---------- */
+.towns-grid { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 24px; align-items: start; }
+@media (max-width: 900px) { .towns-grid { grid-template-columns: minmax(0, 1fr); } }
+.town-map { aspect-ratio: 4 / 4.6; max-height: 720px; }
+.town-map path.town { stroke: var(--card); stroke-width: .35; cursor: pointer; }
+.town-map path.town:hover { stroke: var(--ink); stroke-width: 1.2; }
+.town-map path.town.sel { stroke-width: .6; }
+.town-map path.cborder { fill: none; stroke: var(--ink); stroke-opacity: .35; stroke-width: .7; pointer-events: none; }
+.town-map path.csel { fill: none; stroke: var(--accent); stroke-width: 2.2; pointer-events: none; }
+.town-matrix th, .town-matrix td { text-align: center; }
+.town-matrix th { cursor: default; }
+.town-matrix td.tm { min-width: 76px; font-size: 12px; line-height: 1.3; cursor: default; }
+.town-matrix td.tm b { display: block; font-weight: 700; }
+.town-matrix td.tm.cur { box-shadow: inset 0 0 0 2px var(--ink); }
+.town-matrix tbody tr { cursor: default; }
+.town-matrix td.none { background: var(--empty); color: var(--muted); }
+.kline.small > b { font-size: 15px; }
+.yr-rows .seat-row { grid-template-columns: 44px minmax(0, 1fr) 34px; cursor: pointer; }
+#townYears { margin-bottom: 16px; }
