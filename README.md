@@ -31,6 +31,8 @@
 - 政黨實力表：總統／不分區／縣市長三類選舉的基本盤（最低）、最高、最近
 - 該縣市趨勢圖、議會與區域立委歷屆席次、縣市長選舉演變、各縣市比較、候選人明細
 
+無黨籍候選人依「過去以政黨身分參選的紀錄」再分為泛藍／泛綠／泛白（民眾黨）／未知（規則見網站「資料說明」，可在 `data/leaning-overrides.json` 人工修正），地圖與席次以斜線條紋表示。
+
 政黨／陣營可切換（國民黨、民進黨、民眾黨、親民黨、新黨、時代力量、無黨籍、泛藍、泛綠、泛民眾黨）；網址會記住分頁、縣市與篩選，可直接分享。
 
 ## 資料
@@ -43,6 +45,8 @@ python3 scripts/build_data.py        # 自動下載 votedata.zip 到 .cache/ 後
 python3 scripts/build_seats.py       # 計算議會、立法院席次 → data/seats.json
 python3 scripts/fetch_2026_cec.py    # 2026 九合一（中選會計票網站；選舉資料庫收錄前暫用）
 python3 scripts/build_towns.py       # 鄉鎮市長 1998–2026 → data/towns.json
+python3 scripts/fetch_2026_councils.py  # 2026 議員各選區候選人（傾向判斷用）
+python3 scripts/build_leaning.py     # 最後執行：無黨籍分泛藍／泛綠／泛白，改寫 elections／towns／seats
 ```
 
 - 地圖：[taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT），縣市與鄉鎮界

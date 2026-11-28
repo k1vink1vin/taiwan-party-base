@@ -8,15 +8,26 @@
     { id: "PFP", name: "親民黨", color: "#ee8a00", members: ["PFP"] },
     { id: "NP", name: "新黨", color: "#c9a200", members: ["NP"] },
     { id: "NPP", name: "時代力量", color: "#7d6b1e", members: ["NPP"] },
-    { id: "IND", name: "無黨籍", color: "#7f8590", members: ["IND"] },
-    { id: "BLUE", name: "泛藍", color: "#3866c9", members: ["KMT", "PFP", "NP", "NPSU"], bloc: true },
-    { id: "GREEN", name: "泛綠", color: "#25935a", members: ["DPP", "TSU"], bloc: true },
-    { id: "WHITE", name: "泛民眾黨", color: "#16949c", members: ["TPP"], cands: ["柯文哲", "黃珊珊"], bloc: true },
+    { id: "IND", name: "無黨籍", color: "#7f8590", members: ["IND", "INDB", "INDG", "INDW"] },
+    { id: "BLUE", name: "泛藍", color: "#3866c9", members: ["KMT", "PFP", "NP", "NPSU", "INDB"], bloc: true },
+    { id: "GREEN", name: "泛綠", color: "#25935a", members: ["DPP", "TSU", "INDG"], bloc: true },
+    { id: "WHITE", name: "泛民眾黨", color: "#16949c", members: ["TPP", "INDW"], cands: ["柯文哲", "黃珊珊"], bloc: true },
   ];
   const PARTY_NAME = { KMT: "國民黨", DPP: "民進黨", TPP: "民眾黨", PFP: "親民黨", NP: "新黨", NPP: "時代力量",
-    NPSU: "無黨團結聯盟", TSU: "台聯", TSP: "台灣基進", IND: "無黨籍", OTH: "其他" };
+    NPSU: "無黨團結聯盟", TSU: "台聯", TSP: "台灣基進", IND: "無黨籍", OTH: "其他",
+    INDB: "無黨籍（泛藍）", INDG: "無黨籍（泛綠）", INDW: "無黨籍（泛白）" };
   const PARTY_COLOR = { KMT: "#1f57b5", DPP: "#1d9a56", TPP: "#1aa6b0", PFP: "#ee8a00", NP: "#c9a200",
-    NPP: "#7d6b1e", NPSU: "#b0603a", TSU: "#8a5a2b", TSP: "#a8323e", IND: "#7f8590", OTH: "#a9adb5" };
+    NPP: "#7d6b1e", NPSU: "#b0603a", TSU: "#8a5a2b", TSP: "#a8323e", IND: "#7f8590", OTH: "#a9adb5",
+    INDB: "#8ea6d6", INDG: "#8cc6a2", INDW: "#86cdd1" };
+  /** 有效政黨代碼：無黨籍依傾向拆成 INDB／INDG／INDW */
+  const pc = k => k.party === "IND" && k.lean ? "IND" + k.lean : k.party;
+  const indName = code => code === "IND" ? "無黨籍（未知）" : PARTY_NAME[code];
+  const isLeanInd = code => code === "INDB" || code === "INDG" || code === "INDW";
+  /** CSS 背景：有傾向的無黨籍用斜線條紋（傾向色＋灰），其餘為實色 */
+  const paint = code => isLeanInd(code)
+    ? `repeating-linear-gradient(135deg, ${PARTY_COLOR[code]} 0 4px, #9aa0a8 4px 6px)` : (PARTY_COLOR[code] || PARTY_COLOR.OTH);
+  /** SVG 填色：條紋用 index.html 裡的 pattern */
+  const svgPaint = code => isLeanInd(code) ? `url(#pat-${code})` : (PARTY_COLOR[code] || PARTY_COLOR.OTH);
   const METRICS = [
     { id: "both", name: "得票數＋佔選舉人數" },
     { id: "elec", name: "佔選舉人數 %" },
@@ -75,8 +86,9 @@
   const party = () => PARTIES.find(x => x.id === S.party);
   const yr = e => e.label.split(" ")[0];
   const WHITE_NAMES = ["柯文哲", "黃珊珊"];
-  const effParty = k => WHITE_NAMES.includes(k.name) ? "TPP" : k.party;
-  const pName = k => k.party === "OTH" ? k.partyName : PARTY_NAME[k.party];
+  const effParty = k => WHITE_NAMES.includes(k.name) ? "TPP" : pc(k);
+  const pName = k => k.party === "OTH" ? k.partyName : PARTY_NAME[pc(k)];
+  const leanHint = k => k.leanBy ? ` <span class="hint" title="傾向判斷依據">${k.leanBy}</span>` : "";
   function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
   function inkFor(bg) { return d3.lab(bg).l < 58 ? "#fff" : "#1d1f24"; }
   function scaleFor(color, maxV) {
@@ -145,7 +157,7 @@
   function row(e, county) { return county === NATION ? e.__nation : e.counties[county]; }
   function partyVotes(r, members, names = []) {
     let v = 0, any = false; const cs = [];
-    for (const c of r.cands) if (members.includes(c.party) || names.includes(c.name)) { v += c.votes; any = true; cs.push(c); }
+    for (const c of r.cands) if (members.includes(pc(c)) || names.includes(c.name)) { v += c.votes; any = true; cs.push(c); }
     return any ? { votes: v, cands: cs } : null;
   }
   function value(e, county, partyId = S.party, metric = S.metric) {
@@ -204,13 +216,13 @@
     el.innerHTML = "";
     opts.forEach(([id, n]) => el.append(pill(n, { checked: curV === id, onClick: () => onPick(id) })));
   }
-  const SEAT_ORDER = ["KMT", "NP", "PFP", "NPSU", "TPP", "IND", "OTH", "NPP", "TSP", "TSU", "DPP"];
-  const seatName = (code, name) => code === "OTH" ? name : PARTY_NAME[code];
+  const SEAT_ORDER = ["KMT", "NP", "PFP", "NPSU", "INDB", "TPP", "INDW", "IND", "OTH", "INDG", "NPP", "TSP", "TSU", "DPP"];
+  const seatName = (code, name) => code === "OTH" ? name : code === "IND" ? (name.includes("未知") ? name : "無黨籍") : PARTY_NAME[code];
   function stackHTML(items, total, half) {
     const segs = [...items].sort((a, b) => SEAT_ORDER.indexOf(a[0]) - SEAT_ORDER.indexOf(b[0]) || b[2] - a[2]);
     return `<div class="stack">` + segs.map(([c, n, k]) => {
       const w = k / total * 100;
-      return `<span style="width:${w}%;background:${PARTY_COLOR[c] || PARTY_COLOR.OTH}" data-tip="${seatName(c, n)} ${k} 席（${w.toFixed(1)}%）">${w >= 6 ? k : ""}</span>`;
+      return `<span style="width:${w}%;background:${paint(c)}" data-tip="${seatName(c, n)} ${k} 席（${w.toFixed(1)}%）">${w >= 6 ? k : ""}</span>`;
     }).join("") + (half ? `<i class="half"></i>` : "") + `</div>`;
   }
   function seatTip(root) {
@@ -224,11 +236,11 @@
   }
   function seatLegend(lists) {
     const used = new Map();
-    lists.forEach(l => l.forEach(([c]) => used.set(c, c === "OTH" ? "其他政黨" : PARTY_NAME[c])));
+    lists.forEach(l => l.forEach(([c, n]) => used.set(c, c === "OTH" ? "其他政黨" : seatName(c, n))));
     return `<div class="seat-legend">` + SEAT_ORDER.filter(c => used.has(c)).map(c =>
-      `<span><i class="dot" style="background:${PARTY_COLOR[c]}"></i>${used.get(c)}</span>`).join("") + `</div>`;
+      `<span><i class="dot" style="background:${paint(c)}"></i>${used.get(c)}</span>`).join("") + `</div>`;
   }
-  const candLine = (k, r, extra = "") => `<div class="kline"><span><i class="dot" style="background:${PARTY_COLOR[effParty(k)] || PARTY_COLOR.OTH}"></i>${k.name}${extra}</span>` +
+  const candLine = (k, r, extra = "") => `<div class="kline"><span><i class="dot" style="background:${paint(effParty(k))}"></i>${k.name}${extra}</span>` +
     `<b>${fmtPct(k.votes / r.valid)}</b><small>${fmtN(k.votes)}・佔選舉人 ${fmtPct(k.votes / r.electors)}</small></div>`;
 
   /* ---------- 版面與分頁 ---------- */
@@ -265,7 +277,7 @@
     }
     if (ly) {
       h += `<div class="kpi" data-label="立法院 ${ly.label}"><div class="k-title">立法院 ${ly.label}・${ly.total} 席</div>${stackHTML(ly.national, ly.total, true)}` +
-        `<div class="k-list">${ly.national.slice(0, 6).map(([c, n, k]) => `<span><i class="dot" style="background:${PARTY_COLOR[c]}"></i>${seatName(c, n)} <b>${k}</b></span>`).join("")}</div>` +
+        `<div class="k-list">${ly.national.slice(0, 6).map(([c, n, k]) => `<span><i class="dot" style="background:${paint(c)}"></i>${seatName(c, n)} <b>${k}</b></span>`).join("")}</div>` +
         `<div class="k-foot">區域 ${ly.parts["區域"]}・原住民 ${ly.parts["原住民"]}・不分區 ${ly.parts["不分區"]}</div></div>`;
     }
     if (pl) {
@@ -309,12 +321,12 @@
       if (cy) {
         const it = cy.byCounty[c]; const tot = d3.sum(it, k => k[2]);
         s += `<div class="k-sub" data-label="${c}議會 ${cy.label}">${cy.label} 議會・${tot} 席${stackHTML(it, tot, true)}</div>` +
-          `<div class="k-list">${it.slice(0, 5).map(([pc, n, k]) => `<span><i class="dot" style="background:${PARTY_COLOR[pc]}"></i>${seatName(pc, n)} <b>${k}</b></span>`).join("")}</div>`;
+          `<div class="k-list">${it.slice(0, 5).map(([pc, n, k]) => `<span><i class="dot" style="background:${paint(pc)}"></i>${seatName(pc, n)} <b>${k}</b></span>`).join("")}</div>`;
       }
       if (ly) {
         const it = ly.byCounty[c]; const tot = d3.sum(it, k => k[2]);
         s += `<div class="k-sub" data-label="${c}區域立委 ${ly.label}">區域立委 ${ly.label}・${tot} 席${stackHTML(it, tot)}</div>` +
-          `<div class="k-list">${it.map(([pc, n, k]) => `<span><i class="dot" style="background:${PARTY_COLOR[pc]}"></i>${seatName(pc, n)} <b>${k}</b></span>`).join("")}</div>`;
+          `<div class="k-list">${it.map(([pc, n, k]) => `<span><i class="dot" style="background:${paint(pc)}"></i>${seatName(pc, n)} <b>${k}</b></span>`).join("")}</div>`;
       }
       h += s + `</div>`;
     }
@@ -650,9 +662,9 @@
         h += `<tr>`;
         if (i === 0) h += `<td rowspan="${cands.length}" style="vertical-align:top"><b>${e.label}</b><br><span class="hint">選舉人 ${fmtN(r.electors)}<br>投票率 ${fmtPct(r.voters / r.electors)}</span>${progLine(e, c)}</td>`;
         h += `<td class="${k.elected ? "win" : ""}">${k.name}${k.district && c !== NATION ? ` <span class="hint">${k.district}</span>` : ""}</td>` +
-          `<td><span class="dot" style="background:${PARTY_COLOR[k.party]}"></span> ${pName(k)}</td>` +
+          `<td><span class="dot" style="background:${paint(pc(k))}"></span> ${pName(k)}${leanHint(k)}</td>` +
           `<td class="num">${fmtN(k.votes)}</td><td class="num">${fmtPct(k.votes / r.valid)}</td><td class="num">${fmtPct(k.votes / r.electors)}</td>` +
-          `<td><span class="bar" style="width:${Math.round(k.votes / maxVotes * 80)}px;background:${PARTY_COLOR[k.party]}"></span>${k.elected ? (e.type === "party" ? " 獲席次" : " 當選") : ""}</td></tr>`;
+          `<td><span class="bar" style="width:${Math.round(k.votes / maxVotes * 80)}px;background:${paint(pc(k))}"></span>${k.elected ? (e.type === "party" ? " 獲席次" : " 當選") : ""}</td></tr>`;
       });
     }
     $("#candTbl").innerHTML = h + "</tbody>";
@@ -700,6 +712,7 @@
     const win = {}; for (const c of COUNTIES) if (e.counties[c]) win[c] = countyWinner(e.counties[c]);
     const fillOf = c => {
       const wv = win[c]; if (!wv) return lo;
+      if (isLeanInd(wv.party)) return svgPaint(wv.party);
       return d3.interpolateLab(lo, PARTY_COLOR[wv.party] || PARTY_COLOR.OTH)(0.35 + Math.min(wv.margin / 0.4, 1) * 0.65);
     };
     const svg = d3.select(el).selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${w} ${h}`);
@@ -711,26 +724,30 @@
         const c = norm(d.properties.COUNTYNAME); const r = e.counties[c]; const wv = win[c]; if (!r) return;
         let t = `<b>${c}｜${e.label}</b><div class="muted">投票率 ${fmtPct(r.voters / r.electors)}</div>` + progLine(e, c);
         t += [...r.cands].sort((a, b) => b.votes - a.votes).slice(0, 4).map(k =>
-          `<div class="row"><span><span class="dot" style="background:${PARTY_COLOR[effParty(k)]}"></span> ${k.name}${k.district ? `（${k.district}）` : ""}</span><b>${(k.votes / r.electors * 100).toFixed(1)}%・${fmtN(k.votes)}</b></div>`).join("");
+          `<div class="row"><span><span class="dot" style="background:${paint(effParty(k))}"></span> ${k.name}${k.district ? `（${k.district}）` : ""}</span><b>${(k.votes / r.electors * 100).toFixed(1)}%・${fmtN(k.votes)}</b></div>`).join("");
         if (wv.winners.length > 1) t += `<div class="muted">合併前兩縣市分別計算</div>`;
         showTip(ev, t + `<div class="muted">數字＝佔選舉人數・得票數。點擊切換縣市</div>`);
       })
       .on("mouseleave", hideTip)
       .on("click", (ev, d) => setCounty(norm(d.properties.COUNTYNAME)));
-    (animate ? paths.transition().duration(650) : paths).attr("fill", d => fillOf(norm(d.properties.COUNTYNAME)));
+    if (animate) paths.transition().duration(650).attrTween("fill", function (d) {
+      const a = this.getAttribute("fill") || lo, b = fillOf(norm(d.properties.COUNTYNAME));
+      return a.startsWith("url") || b.startsWith("url") ? t => (t < 0.5 ? a : b) : d3.interpolateLab(a, b);
+    });
+    else paths.attr("fill", d => fillOf(norm(d.properties.COUNTYNAME)));
     svg.selectAll("path.county.sel").raise();
     $("#evoLabel").innerHTML = `<div class="big">${yr(e)}</div><div class="sub">${typeName(e.type)}${e.type === "party" ? "政黨票" : "選舉"}</div>` +
       (e.provisional && !e.provisional.done ? `<div class="sub prov">開票中 ${e.provisional.progress}%・公視即時</div>` : "");
     const tally = d3.rollup(Object.values(win), v => v.length, w => w.party);
-    const order = ["KMT", "DPP", "TPP", "PFP", "NP", "NPSU", "TSU", "IND", "OTH"];
+    const order = ["KMT", "DPP", "TPP", "PFP", "NP", "NPSU", "TSU", "INDB", "INDG", "INDW", "IND", "OTH"];
     $("#evoTally").innerHTML = order.filter(p => tally.get(p)).map(p => [p, tally.get(p)]).map(([p, n]) =>
-      `<div class="tally-row"><span><span class="dot" style="background:${PARTY_COLOR[p]}"></span> ${PARTY_NAME[p]}</span>` +
-      `<span class="track"><span class="fill" style="display:block;width:${n / COUNTIES.length * 100}%;background:${PARTY_COLOR[p]}"></span></span><span class="n">${n} <small>/ ${COUNTIES.length}</small></span></div>`).join("");
+      `<div class="tally-row"><span><span class="dot" style="background:${paint(p)}"></span> ${p.startsWith("IND") ? indName(p) : PARTY_NAME[p]}</span>` +
+      `<span class="track"><span class="fill" style="display:block;width:${n / COUNTIES.length * 100}%;background:${paint(p)}"></span></span><span class="n">${n} <small>/ ${COUNTIES.length}</small></span></div>`).join("");
     const nat = e.__nation;
     const byP = d3.rollups(nat.cands, v => d3.sum(v, k => k.votes), k => effParty(k)).sort((a, b) => b[1] - a[1]).slice(0, 5);
     const mx = byP[0][1];
-    $("#evoVotes").innerHTML = byP.map(([p, v]) => `<div class="tally-row"><span><span class="dot" style="background:${PARTY_COLOR[p]}"></span> ${PARTY_NAME[p]}</span>` +
-      `<span class="track"><span class="fill" style="display:block;width:${v / mx * 100}%;background:${PARTY_COLOR[p]}"></span></span><span class="n">${(v / nat.electors * 100).toFixed(1)}%</span></div>` +
+    $("#evoVotes").innerHTML = byP.map(([p, v]) => `<div class="tally-row"><span><span class="dot" style="background:${paint(p)}"></span> ${p.startsWith("IND") ? indName(p) : PARTY_NAME[p]}</span>` +
+      `<span class="track"><span class="fill" style="display:block;width:${v / mx * 100}%;background:${paint(p)}"></span></span><span class="n">${(v / nat.electors * 100).toFixed(1)}%</span></div>` +
       `<div class="note" style="margin:-4px 0 8px 84px">${fmtN(v)} 票</div>`).join("") +
       `<p class="note">%＝佔全國選舉人數（${fmtN(nat.electors)}）</p>`;
   }
@@ -808,15 +825,17 @@
     const valid = t.valid || d3.sum(s, k => k.votes);
     return { k: w, second, margin: second ? (w.votes - second.votes) / valid : 1, share: w.votes / valid, valid };
   }
-  const tParty = k => k.party;
-  const tPartyName = k => k.party === "OTH" ? k.partyName : PARTY_NAME[k.party];
-  const townColor = (w, lo) => d3.interpolateLab(lo, PARTY_COLOR[tParty(w.k)] || PARTY_COLOR.OTH)(0.35 + Math.min(w.margin / 0.4, 1) * 0.65);
-  const TOWN_ORDER = ["KMT", "DPP", "TPP", "PFP", "NP", "NPSU", "TSU", "NPP", "IND", "OTH"];
+  const tParty = k => pc(k);
+  const tPartyName = k => k.party === "OTH" ? k.partyName : pc(k) === "IND" ? "無黨籍（未知）" : PARTY_NAME[pc(k)];
+  const townColor = (w, lo) => isLeanInd(tParty(w.k)) ? svgPaint(tParty(w.k))
+    : d3.interpolateLab(lo, PARTY_COLOR[tParty(w.k)] || PARTY_COLOR.OTH)(0.35 + Math.min(w.margin / 0.4, 1) * 0.65);
+  const townCss = (w, lo) => isLeanInd(tParty(w.k)) ? paint(tParty(w.k)) : townColor(w, lo);
+  const TOWN_ORDER = ["KMT", "PFP", "NP", "NPSU", "INDB", "TPP", "INDW", "IND", "OTH", "INDG", "NPP", "TSU", "DPP"];
   function tallyTowns(list) {
-    const m = d3.rollup(list, v => v.length, t => townWinner(t).k.party);
+    const m = d3.rollup(list, v => v.length, t => pc(townWinner(t).k));
     const oth = new Map();
     list.forEach(t => { const k = townWinner(t).k; if (k.party === "OTH") oth.set(k.partyName, (oth.get(k.partyName) || 0) + 1); });
-    return TOWN_ORDER.filter(p => m.get(p)).flatMap(p => p === "OTH" ? [...oth].map(([n, k]) => ["OTH", n, k]) : [[p, PARTY_NAME[p], m.get(p)]]);
+    return TOWN_ORDER.filter(p => m.get(p)).flatMap(p => p === "OTH" ? [...oth].map(([n, k]) => ["OTH", n, k]) : [[p, p.startsWith("IND") ? indName(p) : PARTY_NAME[p], m.get(p)]]);
   }
   function loadTowns() {
     if (TOWNS || townsLoading) return;
@@ -842,7 +861,7 @@
     const solo = e.towns.filter(t => t.cands.length === 1).length;
     const ncand = d3.sum(e.towns, t => t.cands.length);
     let h = `<div class="kpi" data-label="${e.label} 鄉鎮市長"><div class="k-title">${e.label} 各黨當選鄉鎮數・共 ${n}</div>${stackHTML(tl, n, true)}` +
-      `<div class="k-list">${tl.map(([c, nm, k]) => `<span><i class="dot" style="background:${PARTY_COLOR[c]}"></i>${nm} <b>${k}</b></span>`).join("")}</div>` +
+      `<div class="k-list">${tl.map(([c, nm, k]) => `<span><i class="dot" style="background:${paint(c)}"></i>${nm} <b>${k}</b></span>`).join("")}</div>` +
       `<div class="k-foot">選舉人 ${fmtN(electors)}・投票率 ${fmtPct(voters / electors)}</div></div>`;
     h += `<div class="kpi"><div class="k-title">選情指標</div>` +
       `<div class="kline small"><span>候選人數</span><b>${ncand}</b></div>` +
@@ -861,7 +880,8 @@
     const w = townWinner(t);
     return `<b>${t.county}${t.town}｜${e.label}</b><div class="muted">選舉人 ${fmtN(t.electors)}・投票率 ${fmtPct(t.voters / t.electors)}</div>` +
       [...t.cands].sort((a, b) => b.votes - a.votes).slice(0, 4).map(k =>
-        `<div class="row"><span><span class="dot" style="background:${PARTY_COLOR[k.party]}"></span> ${k.name}${k.elected ? " ✓" : ""} <span class="muted">${tPartyName(k)}</span></span><b>${fmtPct(k.votes / w.valid)}</b></div>`).join("") +
+        `<div class="row"><span><span class="dot" style="background:${paint(pc(k))}"></span> ${k.name}${k.elected ? " ✓" : ""} <span class="muted">${tPartyName(k)}</span></span><b>${fmtPct(k.votes / w.valid)}</b></div>` +
+        (k.leanBy ? `<div class="muted" style="padding-left:16px;font-size:11px">${k.leanBy}</div>` : "")).join("") +
       (w.second ? `<div class="muted">差距 ${fmtPct(w.margin)}・${fmtN(w.k.votes - w.second.votes)} 票</div>` : `<div class="muted">同額競選</div>`);
   }
   function renderTownsMap() {
@@ -901,9 +921,9 @@
       .attr("d", d => (paths[d.code] || paths.main)(d.geom));
     svg.selectAll("path.csel").data(borders.filter(b => b.name === S.cT), d => d.code).join("path").attr("class", "csel")
       .attr("d", d => (paths[d.code] || paths.main)(d.geom)).raise();
-    const used = new Set(e.towns.map(t => townWinner(t).k.party));
+    const used = new Set(e.towns.map(t => pc(townWinner(t).k)));
     $("#townLegend").innerHTML = TOWN_ORDER.filter(p => used.has(p)).map(p =>
-      `<span><i class="dot" style="background:${PARTY_COLOR[p]}"></i>${p === "OTH" ? "其他政黨" : PARTY_NAME[p]}</span>`).join("") +
+      `<span><i class="dot" style="background:${paint(p)}"></i>${p === "OTH" ? "其他政黨" : p.startsWith("IND") ? indName(p) : PARTY_NAME[p]}</span>`).join("") +
       `<span>・顏色越深＝領先越多・灰＝無選舉</span>`;
     // 各縣市當選數
     const groups = d3.group(e.towns, t => t.county);
@@ -934,8 +954,8 @@
       for (const x of TOWNS) {
         const t = x.__by.get(townKey(c, nm));
         if (!t) { h += `<td class="tm none">—</td>`; continue; }
-        const w = townWinner(t); const bg = townColor(w, lo);
-        h += `<td class="tm ${x.id === e.id ? "cur" : ""}" style="background:${bg};color:${inkFor(bg)}" data-y="${x.id}" data-t="${nm}"><b>${w.k.name}</b>${fmtPct(w.share)}</td>`;
+        const w = townWinner(t); const bg = townCss(w, lo);
+        h += `<td class="tm ${x.id === e.id ? "cur" : ""}" style="background:${bg};color:${bg.startsWith("repeating") ? "#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)" : inkFor(bg)}" data-y="${x.id}" data-t="${nm}"><b>${w.k.name}</b>${fmtPct(w.share)}</td>`;
       }
       h += `</tr>`;
     }
@@ -951,9 +971,9 @@
     if (!list.length) d += `<tr><td colspan="9">${e.label} ${c} 沒有鄉鎮市長選舉</td></tr>`;
     for (const t of list) {
       const w = townWinner(t);
-      d += `<tr><td>${t.town}</td><td class="win">${w.k.name}</td><td><span class="dot" style="background:${PARTY_COLOR[w.k.party]}"></span> ${tPartyName(w.k)}</td>` +
+      d += `<tr><td>${t.town}</td><td class="win">${w.k.name}</td><td><span class="dot" style="background:${paint(pc(w.k))}"></span> ${tPartyName(w.k)}${leanHint(w.k)}</td>` +
         `<td class="num">${fmtN(w.k.votes)}</td><td class="num">${fmtPct(w.share)}</td><td class="num">${fmtPct(w.k.votes / t.electors)}</td>` +
-        `<td>${w.second ? `<span class="dot" style="background:${PARTY_COLOR[w.second.party]}"></span> ${w.second.name} <span class="hint">${fmtPct(w.second.votes / w.valid)}</span>` : `<span class="hint">同額競選</span>`}</td>` +
+        `<td>${w.second ? `<span class="dot" style="background:${paint(pc(w.second))}"></span> ${w.second.name} <span class="hint">${fmtPct(w.second.votes / w.valid)}</span>` : `<span class="hint">同額競選</span>`}</td>` +
         `<td class="num">${w.second ? fmtPct(w.margin) : "—"}</td><td class="num">${fmtPct(t.voters / t.electors)}</td></tr>`;
     }
     $("#townDetail").innerHTML = d + "</tbody>";
