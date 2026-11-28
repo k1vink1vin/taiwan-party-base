@@ -35,6 +35,11 @@ ELECTIONS = [
     ("P2016", 2016, "president", "2016 第14任總統", ["2016總統立委/總統"]),
     ("P2020", 2020, "president", "2020 第15任總統", ["2020總統立委/總統"]),
     ("P2024", 2024, "president", "2024 第16任總統", ["2024總統立委/總統"]),
+    ("T2008", 2008, "party", "2008 立委不分區", ["2008立委/不分區政黨"]),
+    ("T2012", 2012, "party", "2012 立委不分區", ["20120114-總統及立委/不分區政黨"]),
+    ("T2016", 2016, "party", "2016 立委不分區", ["2016總統立委/不分區政黨"]),
+    ("T2020", 2020, "party", "2020 立委不分區", ["2020總統立委/不分區政黨"]),
+    ("T2024", 2024, "party", "2024 立委不分區", ["2024總統立委/不分區政黨"]),
     ("L1997", 1997, "local", "1997/98 縣市長", ["1997縣市長", "1998直轄市長"]),
     ("L2001", 2001, "local", "2001/02 縣市長", ["2001縣市長", "2002直轄市長"]),
     ("L2005", 2005, "local", "2005/06 縣市長", ["2005縣市長", "2006直轄市長"]),
@@ -51,7 +56,7 @@ ELECTIONS = [
 PARTY_MAP = {
     "中國國民黨": "KMT", "民主進步黨": "DPP", "台灣民眾黨": "TPP", "臺灣民眾黨": "TPP",
     "親民黨": "PFP", "新黨": "NP", "時代力量": "NPP", "無黨團結聯盟": "NPSU",
-    "台灣團結聯盟": "TSU", "臺灣團結聯盟": "TSU",
+    "台灣團結聯盟": "TSU", "臺灣團結聯盟": "TSU", "台灣基進": "TSP", "臺灣基進": "TSP",
 }
 IND_NAMES = {"無", "連署", "無黨籍", "無黨籍及未經政黨推薦", "無黨籍及未經政黨推薦者", ""}
 
@@ -104,6 +109,9 @@ def parse_folder(folder):
     for r in read_csv(find(folder, "elpaty")):
         if len(r) >= 2:
             parties[r[0]] = r[1].strip()
+    seats = None
+    if any(p.name.startswith("elretks") for p in folder.iterdir()):
+        seats = {r[0]: int(r[4]) for r in read_csv(find(folder, "elretks")) if len(r) >= 5}
     cands = {}
     for r in read_csv(find(folder, "elcand")):
         if len(r) < 9:
@@ -113,7 +121,8 @@ def parse_folder(folder):
             continue
         key = (r[0], r[1], r[5])
         cands.setdefault(key, {"name": r[6], "partyName": parties.get(r[7], r[7]),
-                               "elected": len(r) > 14 and r[14] == "*"})
+                               "elected": (seats.get(r[7], 0) > 0) if seats is not None
+                                           else (len(r) > 14 and r[14] == "*")})
     prof = {}
     for r in read_csv(find(folder, "elprof")):
         if len(r) >= 10 and is_county_row(r):

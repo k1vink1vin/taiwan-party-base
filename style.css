@@ -60,6 +60,9 @@ button.pill.ghost:not([aria-pressed="true"]) { background: transparent; }
 button.pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
 .sq { width: 8px; height: 8px; display: inline-block; flex: none; border-radius: 1px; }
+.di { width: 7px; height: 7px; display: inline-block; flex: none; transform: rotate(45deg); margin: 0 1px; }
+td .pv { display: block; font-weight: 600; }
+td .vv { display: block; font-size: 11px; opacity: .78; }
 .chip-p { }
 .chip-l { }
 
