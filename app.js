@@ -46,10 +46,10 @@
       layout: ["localHead", "localBase", "chartCard", "seats", "evo", "compare", "cands"] },
     towns: { name: "鄉鎮市長", types: [], layout: ["townsHead", "townsMap", "townsCounty"] },
     turnout: { name: "投票率", types: [], layout: ["turnHead", "turnTrend", "turnMap", "turnTable"] },
-    ref: { name: "公投", types: [], layout: ["refHead", "refCases", "refMap", "refTable"] },
+    ref: { name: "公投", types: [], layout: ["refHead", "refCases", "refLocal", "refMap", "refTable"] },
     about: { name: "資料說明", types: [], layout: ["about"] },
   };
-  const ALL_COMPS = ["centralKpi", "localHead", "localBase", "chartCard", "evo", "seats", "compare", "cands", "townsHead", "townsMap", "townsCounty", "turnHead", "turnTrend", "turnMap", "turnTable", "refHead", "refCases", "refMap", "refTable", "about"];
+  const ALL_COMPS = ["centralKpi", "localHead", "localBase", "chartCard", "evo", "seats", "compare", "cands", "townsHead", "townsMap", "townsCounty", "turnHead", "turnTrend", "turnMap", "turnTable", "refHead", "refCases", "refLocal", "refMap", "refTable", "about"];
   const PRESETS = [
     { id: "all", name: "全部", f: () => true },
     { id: "pres", name: "只看總統", f: e => e.type === "president" },
@@ -1169,14 +1169,14 @@
   }
 
   /* ---------- 公投 ---------- */
-  let REF = null, refLoading = false;
+  let REF = null, REF_LOCAL = [], refLoading = false;
   const RC = { bundled: "#0f766e", solo: "#a855f7", agree: "#0f766e", disagree: "#b45309" };
   const R_METRICS = [["turn", "投票率"], ["agree", "同意率"], ["agreeE", "同意佔選舉人"], ["gap", "公投−同日選舉"]];
   function loadRef() {
     if (REF || refLoading) return;
     refLoading = true;
     fetch("data/referendums.json").then(r => r.json()).then(d => {
-      REF = d.rounds;
+      REF = d.rounds; REF_LOCAL = d.local || [];
       REF.forEach(r => { r.el = r.bundle ? E.find(e => e.id === r.bundle) : null; r.cases.forEach(c => { c.round = r; }); });
       if (!refAll().some(c => c.id === S.rCase)) S.rCase = refAll().at(-1).id;
       update();
@@ -1226,7 +1226,7 @@
     $("#refKpis").innerHTML =
       `<div class="kpi"><div class="k-title">歷次公投・共 ${REF.length} 次投票日、${all.length} 案</div>` +
       `<div class="kline"><span>通過</span><b>${passed.length} 案</b><small>${passed.map(c => `第${c.no}案 ${c.short}`).join("、")}</small></div>` +
-      `<div class="k-foot">未通過 ${all.length - passed.length} 案；通過者全在 2018 年（與九合一同日）</div></div>` +
+      `<div class="k-foot">未通過 ${all.length - passed.length} 案；通過的案子都在 ${[...new Set(passed.map(c => c.round.date.slice(0, 4)))].join("、")} 年，皆與九合一同日。另有地方性公投 ${REF_LOCAL.length} 案（見下方）</div></div>` +
       `<div class="kpi"><div class="k-title">綁大選 vs 單獨舉行（平均投票率）</div>` +
       `<div class="kline"><span><i class="dot" style="background:${RC.bundled}"></i>與選舉同日（${b.length} 次）</span><b>${avgB.toFixed(1)}%</b></div>` +
       `<div class="kline"><span><i class="dot" style="background:${RC.solo}"></i>單獨舉行（${s.length} 次）</span><b>${avgS.toFixed(1)}%</b></div>` +
@@ -1310,6 +1310,29 @@
       S.rCase = b.dataset.k; update();
       $("#c-refMap").scrollIntoView({ behavior: "smooth", block: "start" });
     });
+  }
+
+  function localGate(x) {
+    if (/1\/4/.test(x.rule)) return { label: "同意佔投票權人", v: pctOf(x.agree, x.electors), t: 25 };
+    if (/舊制/.test(x.rule)) return { label: "投票率", v: pctOf(x.voters, x.electors), t: 50 };
+    return null;
+  }
+  function renderRefLocal() {
+    if (!REF) return;
+    const el = $("#refLocalList");
+    el.innerHTML = `<div class="case-grid">` + REF_LOCAL.map(x => {
+      const a = pctOf(x.agree, x.agree + x.disagree), t = pctOf(x.voters, x.electors), g = localGate(x);
+      return `<div class="case-card local${x.county === S.cR ? " on" : ""}" data-c="${x.county}" title="${x.topic.replace(/"/g, "&quot;")}">` +
+        `<div class="cc-top"><span class="cc-no">${x.county}・${dateTxt(x.date)}</span><span class="badge ${x.passed ? "ok" : "no"}">${x.passed ? "通過" : "未通過"}</span></div>` +
+        `<div class="cc-title">${x.short}</div>` +
+        `<div class="agree-bar"><span style="width:${a}%;background:${RC.agree}"></span><span style="width:${100 - a}%;background:${RC.disagree}"></span><i></i></div>` +
+        `<div class="cc-meta"><span style="color:${RC.agree}">同意 ${a.toFixed(1)}%</span><span style="color:${RC.disagree}">不同意 ${(100 - a).toFixed(1)}%</span></div>` +
+        (g ? `<div class="gauge"><span style="width:${Math.min(100, g.v / 80 * 100)}%;background:${g.v >= g.t ? RC.agree : "var(--muted)"}"></span><i style="left:${g.t / 80 * 100}%"></i></div>` +
+          `<div class="cc-meta"><span>${g.label} <b>${g.v.toFixed(1)}%</b>（門檻 ${g.t}%）</span></div>` : `<div class="cc-meta"><span>無投票率門檻（離島博弈公投）</span></div>`) +
+        `<div class="cc-meta"><span>投票率 <b>${t.toFixed(2)}%</b></span><span>${fmtN(x.voters)}／${fmtN(x.electors)}</span></div>` +
+        `<div class="cc-by">${x.sameDay || "單獨舉行"}・提案：${x.by}</div></div>`;
+    }).join("") + `</div>`;
+    el.querySelectorAll(".case-card").forEach(c => c.onclick = () => setCounty(S.cR === c.dataset.c ? NATION : c.dataset.c));
   }
 
   function renderRefMap() {
@@ -1440,7 +1463,7 @@
     compare: () => { renderControls(); renderMap(); renderTable(); },
     townsHead: renderTownsHead, townsMap: renderTownsMap, townsCounty: renderTownsCounty,
     turnHead: renderTurnHead, turnTrend: renderTurnTrend, turnMap: renderTurnMap, turnTable: renderTurnTable,
-    refHead: renderRefHead, refCases: renderRefCases, refMap: renderRefMap, refTable: renderRefTable,
+    refHead: renderRefHead, refCases: renderRefCases, refLocal: renderRefLocal, refMap: renderRefMap, refTable: renderRefTable,
   };
   function update() {
     hideTip();
