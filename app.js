@@ -19,6 +19,22 @@
   const PARTY_COLOR = { KMT: "#1f57b5", DPP: "#1d9a56", TPP: "#1aa6b0", PFP: "#ee8a00", NP: "#c9a200",
     NPP: "#7d6b1e", NPSU: "#b0603a", TSU: "#8a5a2b", TSP: "#a8323e", IND: "#7f8590", OTH: "#a9adb5",
     INDB: "#8ea6d6", INDG: "#8cc6a2", INDW: "#86cdd1" };
+  /** 中央執政（總統任期；5/20 就任 ≈ 年份 + 0.38） */
+  const TERMS = [
+    { from: 1988.04, to: 1996.38, party: "KMT", pres: "李登輝", term: "第7–8任（非直選）" },
+    { from: 1996.38, to: 2000.38, party: "KMT", pres: "李登輝", term: "第9任" },
+    { from: 2000.38, to: 2004.38, party: "DPP", pres: "陳水扁", term: "第10任" },
+    { from: 2004.38, to: 2008.38, party: "DPP", pres: "陳水扁", term: "第11任" },
+    { from: 2008.38, to: 2012.38, party: "KMT", pres: "馬英九", term: "第12任" },
+    { from: 2012.38, to: 2016.38, party: "KMT", pres: "馬英九", term: "第13任" },
+    { from: 2016.38, to: 2020.38, party: "DPP", pres: "蔡英文", term: "第14任" },
+    { from: 2020.38, to: 2024.38, party: "DPP", pres: "蔡英文", term: "第15任" },
+    { from: 2024.38, to: 2028.38, party: "DPP", pres: "賴清德", term: "第16任" },
+  ];
+  /** 地方選舉（11/12 月）當時的中央執政 */
+  const rulerAt = t => TERMS.find(x => t >= x.from && t < x.to);
+  const rulerOf = e => rulerAt(e.year + 0.9);
+
   /** 有效政黨代碼：無黨籍依傾向拆成 INDB／INDG／INDW */
   const pc = k => k.party === "IND" && k.lean ? "IND" + k.lean : k.party;
   const indName = code => code === "IND" ? "無黨籍（未知）" : PARTY_NAME[code];
@@ -43,13 +59,13 @@
     central: { name: "中央選情", types: ["president", "party"],
       layout: ["centralKpi", "chartCard", "evo", "seats", "compare", "cands"] },
     local: { name: "地方選情", types: ["president", "party", "local"],
-      layout: ["localHead", "localBase", "chartCard", "seats", "evo", "compare", "cands"] },
+      layout: ["localHead", "midterm", "localBase", "chartCard", "seats", "evo", "compare", "cands"] },
     towns: { name: "鄉鎮市長", types: [], layout: ["townsHead", "townsMap", "townsCounty"] },
     turnout: { name: "投票率", types: [], layout: ["turnHead", "turnTrend", "turnMap", "turnTable"] },
     ref: { name: "公投", types: [], layout: ["refHead", "refCases", "refLocal", "refMap", "refTable"] },
     about: { name: "資料說明", types: [], layout: ["about"] },
   };
-  const ALL_COMPS = ["centralKpi", "localHead", "localBase", "chartCard", "evo", "seats", "compare", "cands", "townsHead", "townsMap", "townsCounty", "turnHead", "turnTrend", "turnMap", "turnTable", "refHead", "refCases", "refLocal", "refMap", "refTable", "about"];
+  const ALL_COMPS = ["centralKpi", "localHead", "midterm", "localBase", "chartCard", "evo", "seats", "compare", "cands", "townsHead", "townsMap", "townsCounty", "turnHead", "turnTrend", "turnMap", "turnTable", "refHead", "refCases", "refLocal", "refMap", "refTable", "about"];
   const PRESETS = [
     { id: "all", name: "全部", f: () => true },
     { id: "pres", name: "只看總統", f: e => e.type === "president" },
@@ -314,7 +330,9 @@
     const loc = lastOf("local", c);
     if (loc) {
       const r = row(loc, c); const cs = [...r.cands].sort((a, b) => b.votes - a.votes);
+      const ru = rulerOf(loc);
       h += `<div class="kpi"><div class="k-title">${loc.label} 縣市長</div>${progLine(loc, c)}` +
+        `<div class="k-foot ruling">中央執政：<i class="dot" style="background:${PARTY_COLOR[ru.party]}"></i>${PARTY_NAME[ru.party]}（${ru.pres}）</div>` +
         cs.slice(0, 3).map(k => candLine(k, r, k.elected ? " ✓" : "")).join("") +
         `<div class="k-foot">選舉人 ${fmtN(r.electors)}・投票率 ${fmtPct(r.voters / r.electors)}</div></div>`;
     }
@@ -347,6 +365,46 @@
     }
     $("#localKpis").innerHTML = h;
     seatTip($("#localKpis"));
+  }
+
+  /* ---------- 地方：中央期中考 ---------- */
+  function renderMidterm() {
+    const c = S.cL;
+    $("#midTitle").textContent = `中央期中考・${c}`;
+    const locs = E.filter(e => e.type === "local").sort((a, b) => a.year - b.year);
+    const pres = E.filter(e => e.type === "president");
+    const share = (e, cty, pid) => { const r = row(e, cty); if (!r) return null; const pv = partyVotes(r, [pid]); return pv ? pv.votes / r.valid * 100 : 0; };
+    const pct = v => v == null ? "—" : v.toFixed(1) + "%";
+    const dlt = v => v == null ? "" : `<small class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "▲" : "▼"}${Math.abs(v).toFixed(1)}</small>`;
+    let prevSeats = null;
+    let h = `<thead><tr><th rowspan="2">地方選舉</th><th rowspan="2">中央執政</th><th colspan="3" class="grp">全國縣市長席次</th>` +
+      `<th colspan="2" class="grp">全國得票率（執政黨）</th><th colspan="3" class="grp">${c}</th></tr><tr>` +
+      `<th>執政黨</th><th>主要在野</th><th>結果</th><th>縣市長</th><th>vs 前次總統</th><th>當選</th><th>執政黨得票率</th><th>vs 前次總統</th></tr></thead><tbody>`;
+    let wins = 0, losses = 0, ties = 0; const winL = [];
+    for (const e of locs) {
+      const ru = rulerOf(e), rp = ru.party, op = rp === "KMT" ? "DPP" : "KMT";
+      const pe = [...pres].filter(p => p.year <= e.year).pop();
+      const won = Object.values(e.counties).flatMap(r => r.cands.filter(k => k.elected));
+      const tot = won.length;   // 合併前的縣市與隔年直轄市長都算一席
+      const nR = won.filter(k => effParty(k) === rp).length, nO = won.filter(k => effParty(k) === op).length;
+      const res = nR > nO ? `<span class="badge ok">執政黨勝</span>` : nR < nO ? `<span class="badge no">執政黨敗</span>` : `<span class="badge">平手</span>`;
+      if (nR > nO) { wins++; winL.push(`${yr(e)}（${ru.pres}）`); } else if (nR < nO) losses++; else ties++;
+      const nat = share(e, NATION, rp), natP = pe ? share(pe, NATION, rp) : null;
+      const r = row(e, c);
+      const cw = r ? r.cands.find(k => k.elected) : null;
+      const cs = r ? share(e, c, rp) : null, csP = pe && row(pe, c) ? share(pe, c, rp) : null;
+      const yrs = (e.year + 0.9 - ru.from).toFixed(1).replace(/\.0$/, "");
+      const chg = prevSeats && prevSeats.rp === rp ? ` <small class="muted">(${nR - prevSeats.n >= 0 ? "+" : ""}${nR - prevSeats.n})</small>` : "";
+      prevSeats = { rp, n: nR };
+      h += `<tr${S.cL && e.id === lastOf("local", c)?.id ? ` class="latest"` : ""}><td><b>${e.label}</b></td>` +
+        `<td class="ruler"><i class="dot" style="background:${PARTY_COLOR[rp]}"></i>${PARTY_NAME[rp]}・${ru.pres}<br><small class="muted">${ru.term}・就任 ${yrs} 年</small></td>` +
+        `<td><b style="color:${PARTY_COLOR[rp]}">${nR}</b> / ${tot}${chg}</td><td><span style="color:${PARTY_COLOR[op]}">${PARTY_NAME[op]} ${nO}</span></td><td>${res}</td>` +
+        `<td>${pct(nat)}</td><td>${natP == null ? "—" : `${pct(natP)} ${dlt(nat - natP)}`}</td>` +
+        `<td>${cw ? `<i class="dot" style="background:${PARTY_COLOR[effParty(cw)] || PARTY_COLOR.OTH}"></i>${cw.name}` : "—"}</td>` +
+        `<td>${r ? (cs ? pct(cs) : `<span class="muted">未提名</span>`) : "—"}</td><td>${cs && csP != null ? `${pct(csP)} ${dlt(cs - csP)}` : "—"}</td></tr>`;
+    }
+    $("#midTbl").innerHTML = h + "</tbody>";
+    $("#midSum").innerHTML = `${locs.length} 次縣市長選舉中，中央執政黨贏得較多縣市長 <b>${wins}</b> 次、輸給主要在野黨 <b>${losses}</b> 次${ties ? `、平手 <b>${ties}</b> 次` : ""}。${winL.length ? `贏的是 ${winL.join("、")}。` : ""}`;
   }
 
   /* ---------- 地方：政黨實力表 ---------- */
@@ -441,6 +499,18 @@
     const ml = (both || S.metric === "votes") ? 60 : 40, mr = 64;
     const x = d3.scaleLinear().domain([x0, x1]).range([ml, w - mr]);
     const ticks = [1996, 2000, 2004, 2008, 2012, 2016, 2020, 2024].concat(E.some(e => e.year === 2026) ? [2026] : []);
+    // 背景：中央執政時期
+    const bandG = svg.append("g");
+    for (const t of TERMS) {
+      const a = Math.max(x0, t.from), b = Math.min(x1, t.to);
+      if (b <= a) continue;
+      const prev = TERMS[TERMS.indexOf(t) - 1];
+      const sameAsPrev = prev && prev.pres === t.pres && prev.to > x0;
+      bandG.append("rect").attr("x", x(a)).attr("width", x(b) - x(a)).attr("y", 0).attr("height", h - 28)
+        .attr("fill", PARTY_COLOR[t.party]).attr("opacity", 0.055);
+      if (!sameAsPrev) bandG.append("text").attr("x", x(a) + 4).attr("y", h - 34).attr("font-size", 10)
+        .attr("fill", PARTY_COLOR[t.party]).attr("opacity", 0.8).text(`${t.pres}執政`);
+    }
     const symOf = t => ({ circle: d3.symbolCircle, diamond: d3.symbolDiamond, square: d3.symbolSquare })[TYPES[t].sym];
     for (const P of panels) {
       const isVotes = P.key === "votes";
@@ -1458,7 +1528,7 @@
 
   /* ---------- 主流程 ---------- */
   const RENDER = {
-    centralKpi: renderCentralKpi, localHead: renderLocalHead, localBase: renderLocalBase,
+    centralKpi: renderCentralKpi, localHead: renderLocalHead, midterm: renderMidterm, localBase: renderLocalBase,
     chartCard: renderChartCard, seats: renderSeats, cands: renderCands,
     compare: () => { renderControls(); renderMap(); renderTable(); },
     townsHead: renderTownsHead, townsMap: renderTownsMap, townsCounty: renderTownsCounty,

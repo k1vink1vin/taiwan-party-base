@@ -316,3 +316,15 @@ td .vv { display: block; font-size: 11px; opacity: .8; }
 .ref-th { display: block; max-width: 84px; white-space: normal; line-height: 1.25; font-size: 11px; }
 .ref-th.on { color: var(--accent); font-weight: 700; }
 .ref-rounds th:nth-child(2), .ref-rounds td:nth-child(2) { text-align: left; }
+
+/* 中央期中考 */
+.mid-sum { margin: 0 0 10px; }
+.mid-tbl th { text-align: center; cursor: default; }
+.mid-tbl th.grp { border-left: 2px solid var(--line); }
+.mid-tbl td { text-align: center; white-space: nowrap; }
+.mid-tbl td:first-child, .mid-tbl td.ruler { text-align: left; }
+.mid-tbl tbody tr { cursor: default; }
+.mid-tbl small.up { color: #15803d; } .mid-tbl small.down { color: #b91c1c; }
+.mid-tbl tr.latest td { background: var(--soft); }
+.k-foot.ruling { margin: 4px 0 6px; }
+.mid-tbl .badge.no { background: #b91c1c; color: #fff; border: 0; } .mid-tbl .badge.ok { background: #15803d; }
