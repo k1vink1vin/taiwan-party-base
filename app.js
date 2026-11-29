@@ -775,7 +775,7 @@
     if (EVO.idx < 0 || EVO.idx >= list.length) EVO.idx = list.length - 1;
     sl.value = EVO.idx;
     sl.oninput = () => { stopEvo(); EVO.idx = +sl.value; renderEvo(true); };
-    $("#evoTicks").innerHTML = list.map((e, i) => `<span style="left:${list.length > 1 ? i / (list.length - 1) * 100 : 0}%;${i === 0 ? "transform:none" : ""}">${e.year}${TYPES[e.type].mark}</span>`).join("");
+    $("#evoTicks").innerHTML = list.map((e, i) => `<span style="left:${list.length > 1 ? i / (list.length - 1) * 100 : 0}%;${i === 0 ? "transform:none" : ""}">${e.year}${TYPES[e.type].mark}${e.type === "local" ? `<i class="rbar" style="background:${PARTY_COLOR[rulerOf(e).party]}" title="中央執政：${PARTY_NAME[rulerOf(e).party]}"></i>` : ""}</span>`).join("");
     $("#evoPlay").onclick = () => EVO.timer ? stopEvo() : playEvo();
   }
   function playEvo() {
@@ -825,13 +825,21 @@
       (e.provisional && !e.provisional.done ? `<div class="sub prov">開票中 ${e.provisional.progress}%・公視即時</div>` : "");
     const tally = d3.rollup(Object.values(win), v => v.length, w => w.party);
     const order = ["KMT", "DPP", "TPP", "PFP", "NP", "NPSU", "TSU", "INDB", "INDG", "INDW", "IND", "OTH"];
+    const ru = e.type === "local" ? rulerOf(e) : null, rp = ru && ru.party;
+    const rb = $("#evoRuling"); rb.hidden = !ru;
+    if (ru) {
+      rb.style.borderColor = PARTY_COLOR[rp];
+      rb.innerHTML = `<span class="lbl">當時中央執政</span><b style="color:${PARTY_COLOR[rp]}">${PARTY_NAME[rp]}・${ru.pres}</b>` +
+        `<small>${ru.term}・就任 ${(e.year + 0.9 - ru.from).toFixed(1).replace(/\.0$/, "")} 年</small>`;
+    }
+    const rTag = p => p === rp ? `<small class="rtag" style="background:${PARTY_COLOR[p]}" title="中央執政黨">執政</small>` : "";
     $("#evoTally").innerHTML = order.filter(p => tally.get(p)).map(p => [p, tally.get(p)]).map(([p, n]) =>
-      `<div class="tally-row"><span><span class="dot" style="background:${paint(p)}"></span> ${p.startsWith("IND") ? indName(p) : PARTY_NAME[p]}</span>` +
+      `<div class="tally-row"><span><span class="dot" style="background:${paint(p)}"></span> ${p.startsWith("IND") ? indName(p) : PARTY_NAME[p]}${rTag(p)}</span>` +
       `<span class="track"><span class="fill" style="display:block;width:${n / COUNTIES.length * 100}%;background:${paint(p)}"></span></span><span class="n">${n} <small>/ ${COUNTIES.length}</small></span></div>`).join("");
     const nat = e.__nation;
     const byP = d3.rollups(nat.cands, v => d3.sum(v, k => k.votes), k => effParty(k)).sort((a, b) => b[1] - a[1]).slice(0, 5);
     const mx = byP[0][1];
-    $("#evoVotes").innerHTML = byP.map(([p, v]) => `<div class="tally-row"><span><span class="dot" style="background:${paint(p)}"></span> ${p.startsWith("IND") ? indName(p) : PARTY_NAME[p]}</span>` +
+    $("#evoVotes").innerHTML = byP.map(([p, v]) => `<div class="tally-row"><span><span class="dot" style="background:${paint(p)}"></span> ${p.startsWith("IND") ? indName(p) : PARTY_NAME[p]}${rTag(p)}</span>` +
       `<span class="track"><span class="fill" style="display:block;width:${v / mx * 100}%;background:${paint(p)}"></span></span><span class="n">${(v / nat.electors * 100).toFixed(1)}%</span></div>` +
       `<div class="note" style="margin:-4px 0 8px 84px">${fmtN(v)} 票</div>`).join("") +
       `<p class="note">%＝佔全國選舉人數（${fmtN(nat.electors)}）</p>`;
