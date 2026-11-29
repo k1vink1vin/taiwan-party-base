@@ -46,9 +46,10 @@
       layout: ["localHead", "localBase", "chartCard", "seats", "evo", "compare", "cands"] },
     towns: { name: "鄉鎮市長", types: [], layout: ["townsHead", "townsMap", "townsCounty"] },
     turnout: { name: "投票率", types: [], layout: ["turnHead", "turnTrend", "turnMap", "turnTable"] },
+    ref: { name: "公投", types: [], layout: ["refHead", "refCases", "refMap", "refTable"] },
     about: { name: "資料說明", types: [], layout: ["about"] },
   };
-  const ALL_COMPS = ["centralKpi", "localHead", "localBase", "chartCard", "evo", "seats", "compare", "cands", "townsHead", "townsMap", "townsCounty", "turnHead", "turnTrend", "turnMap", "turnTable", "about"];
+  const ALL_COMPS = ["centralKpi", "localHead", "localBase", "chartCard", "evo", "seats", "compare", "cands", "townsHead", "townsMap", "townsCounty", "turnHead", "turnTrend", "turnMap", "turnTable", "refHead", "refCases", "refMap", "refTable", "about"];
   const PRESETS = [
     { id: "all", name: "全部", f: () => true },
     { id: "pres", name: "只看總統", f: e => e.type === "president" },
@@ -71,13 +72,14 @@
     cC: NATION, cL: "臺北市", sort: { key: "__order", asc: true },
     chart: { central: "president", local: "all" }, seatTab: "county", tYear: null, cT: null,
     cU: NATION, uE: null, uMode: "rate", uTypes: "all", uSort: { key: "__order", asc: true },
+    cR: NATION, rCase: null, rMetric: "turn", rSort: { key: "__order", asc: true },
   };
   let E, COUNTIES, topo, SEATS, TOWNS = null, townTopo = null, townsLoading = false, laidOut = null;
   const $ = s => document.querySelector(s);
   const tip = $("#tip");
 
   /* ---------- 小工具 ---------- */
-  const cur = () => S.view === "local" ? S.cL : S.view === "towns" ? S.cT : S.view === "turnout" ? S.cU : S.cC;
+  const cur = () => S.view === "local" ? S.cL : S.view === "towns" ? S.cT : S.view === "turnout" ? S.cU : S.view === "ref" ? S.cR : S.cC;
   const allowed = e => VIEWS[S.view].types.includes(e.type);
   const norm = s => s.replace(/台/g, "臺");
   const fmtN = v => d3.format(",")(Math.round(v));
@@ -102,6 +104,7 @@
     if (S.view === "local") { if (c === NATION) return; S.cL = c; }
     else if (S.view === "towns") S.cT = c;
     else if (S.view === "turnout") S.cU = c;
+    else if (S.view === "ref") S.cR = c;
     else S.cC = c;
     update();
   }
@@ -126,10 +129,13 @@
       if (S.view === "local") { if (c !== NATION) S.cL = c; }
       else if (S.view === "towns") { if (c !== NATION) S.cT = c; }
       else if (S.view === "turnout") S.cU = c;
+      else if (S.view === "ref") S.cR = c;
       else S.cC = c;
     }
     if (p.get("y")) { if (S.view === "turnout") S.uE = p.get("y"); else S.tYear = p.get("y"); }
     if (p.get("u") === "diff" || p.get("u") === "rate") S.uMode = p.get("u");
+    if (p.get("k")) S.rCase = p.get("k");
+    if (R_METRICS.some(m => m[0] === p.get("r"))) S.rMetric = p.get("r");
     if (p.get("e")) {
       const ids = p.get("e").split(",").filter(id => E.some(e => e.id === id));
       if (ids.length) S.sel = new Set(ids);
@@ -144,6 +150,8 @@
       if (S.cT) p.set("c", S.cT);
     } else if (S.view === "turnout") {
       p.set("c", S.cU); if (S.uE) p.set("y", S.uE); p.set("u", S.uMode);
+    } else if (S.view === "ref") {
+      p.set("c", S.cR); if (S.rCase) p.set("k", S.rCase); p.set("r", S.rMetric);
     } else if (S.view !== "about") {
       p.set("c", cur()); p.set("p", S.party); p.set("m", S.metric); p.set("s", S.mapStat);
       if (S.sel.size !== E.length) p.set("e", [...S.sel].join(","));
@@ -1160,6 +1168,260 @@
     $("#turnNote").textContent = `每格上方＝投票率，下方＝與全國差距（百分點）。顏色依「${S.uMode === "diff" ? "與全國差距" : "投票率"}」著色，可在上方地圖切換。`;
   }
 
+  /* ---------- 公投 ---------- */
+  let REF = null, refLoading = false;
+  const RC = { bundled: "#0f766e", solo: "#a855f7", agree: "#0f766e", disagree: "#b45309" };
+  const R_METRICS = [["turn", "投票率"], ["agree", "同意率"], ["agreeE", "同意佔選舉人"], ["gap", "公投−同日選舉"]];
+  function loadRef() {
+    if (REF || refLoading) return;
+    refLoading = true;
+    fetch("data/referendums.json").then(r => r.json()).then(d => {
+      REF = d.rounds;
+      REF.forEach(r => { r.el = r.bundle ? E.find(e => e.id === r.bundle) : null; r.cases.forEach(c => { c.round = r; }); });
+      if (!refAll().some(c => c.id === S.rCase)) S.rCase = refAll().at(-1).id;
+      update();
+    }).catch(err => { $("#refKpis").innerHTML = `<p>資料載入失敗：${err}</p>`; });
+  }
+  const refAll = () => REF.flatMap(r => r.cases);
+  const refCase = () => refAll().find(c => c.id === S.rCase) || refAll().at(-1);
+  const rRow = (c, cty) => cty === NATION ? c.national : c.counties[cty];
+  const pctOf = (a, b) => b ? a / b * 100 : null;
+  const rTurn = (c, cty) => { const r = rRow(c, cty); return r ? pctOf(r.voters, r.electors) : null; };
+  const rAgree = (c, cty) => { const r = rRow(c, cty); return r ? pctOf(r.agree, r.agree + r.disagree) : null; };
+  const rAgreeE = (c, cty) => { const r = rRow(c, cty); return r ? pctOf(r.agree, r.electors) : null; };
+  const rElTurn = (c, cty) => c.round.el ? turnout(c.round.el, cty) : null;
+  const rGap = (c, cty) => { const a = rTurn(c, cty), b = rElTurn(c, cty); return a == null || b == null ? null : a - b; };
+  const rVal = (c, cty, m = S.rMetric) => m === "turn" ? rTurn(c, cty) : m === "agree" ? rAgree(c, cty) : m === "agreeE" ? rAgreeE(c, cty) : rGap(c, cty);
+  const rFmt = (v, m = S.rMetric) => v == null ? "—" : m === "gap" ? fmtD(v) : v.toFixed(1) + "%";
+  const roundTurn = r => d3.max(r.cases, c => rTurn(c, NATION));
+  const dateTxt = d => d.replace(/-/g, "/");
+  const caseNo = c => c.kind === "修憲複決" ? "修憲複決" : `第${c.no}案`;
+  /** 通過門檻：回傳 {label, v, t}（v＝要檢驗的值，t＝門檻） */
+  function gate(c) {
+    if (c.kind === "修憲複決") return { label: "同意佔選舉人", v: rAgreeE(c, NATION), t: 50 };
+    if (c.round.date < "2010") return { label: "投票率", v: rTurn(c, NATION), t: 50 };
+    return { label: "同意佔選舉人", v: rAgreeE(c, NATION), t: 25 };
+  }
+  function rScale(vals, m) {
+    const lo = cssVar("--empty") || "#eee";
+    if (m === "agree" || m === "gap") {
+      const mid = m === "agree" ? 50 : d3.median(vals);
+      const span = Math.max(m === "agree" ? 5 : 3, d3.quantile(vals.map(v => Math.abs(v - mid)).sort(d3.ascending), 0.9) || 3);
+      const f = m === "agree" ? d3.interpolateBrBG : d3.interpolatePuOr;
+      return { mid, span, f: v => v == null ? lo : f(0.5 + Math.max(-1, Math.min(1, (v - mid) / span)) * 0.42) };
+    }
+    const sv = [...vals].sort(d3.ascending);
+    const a = d3.quantile(sv, 0.1), b = sv[sv.length - 1];
+    const g = d3.interpolateLab(lo, m === "turn" ? "#c2410c" : RC.agree);
+    return { f: v => v == null ? lo : g(0.12 + 0.88 * Math.max(0, Math.min(1, (v - a) / ((b - a) || 1)))) };
+  }
+
+  function renderRefHead() {
+    if (!REF) { $("#refKpis").innerHTML = `<p class="note">載入中…</p>`; loadRef(); return; }
+    const all = refAll(), passed = all.filter(c => c.passed);
+    const b = REF.filter(r => r.bundle), s = REF.filter(r => !r.bundle);
+    const avgB = d3.mean(b, roundTurn), avgS = d3.mean(s, roundTurn);
+    const new18 = REF.filter(r => r.date >= "2018");
+    const last = REF.at(-1), lc = last.cases[0], lg = gate(lc);
+    $("#refKpis").innerHTML =
+      `<div class="kpi"><div class="k-title">歷次公投・共 ${REF.length} 次投票日、${all.length} 案</div>` +
+      `<div class="kline"><span>通過</span><b>${passed.length} 案</b><small>${passed.map(c => `第${c.no}案 ${c.short}`).join("、")}</small></div>` +
+      `<div class="k-foot">未通過 ${all.length - passed.length} 案；通過者全在 2018 年（與九合一同日）</div></div>` +
+      `<div class="kpi"><div class="k-title">綁大選 vs 單獨舉行（平均投票率）</div>` +
+      `<div class="kline"><span><i class="dot" style="background:${RC.bundled}"></i>與選舉同日（${b.length} 次）</span><b>${avgB.toFixed(1)}%</b></div>` +
+      `<div class="kline"><span><i class="dot" style="background:${RC.solo}"></i>單獨舉行（${s.length} 次）</span><b>${avgS.toFixed(1)}%</b></div>` +
+      `<div class="k-foot">2018 年新制後：同日 ${d3.mean(new18.filter(r => r.bundle), roundTurn).toFixed(1)}%、單獨 ${d3.mean(new18.filter(r => !r.bundle), roundTurn).toFixed(1)}%</div></div>` +
+      `<div class="kpi"><div class="k-title">最近一次：${dateTxt(last.date)} ${caseNo(lc)} ${lc.short}</div>` +
+      `<div class="kline"><span>投票率</span><b>${rTurn(lc, NATION).toFixed(2)}%</b></div>` +
+      `<div class="kline small"><span>同意率</span><b>${rAgree(lc, NATION).toFixed(1)}%</b></div>` +
+      `<div class="kline small"><span>${lg.label}（門檻 ${lg.t}%）</span><b>${lg.v.toFixed(1)}%</b></div>` +
+      `<div class="k-foot">${lc.passed ? "通過" : "未通過"}・${last.bundle ? "與" + last.bundleName + "同日" : "單獨舉行"}</div></div>`;
+    renderRefChart();
+    // 各次投票日總表
+    let h = `<thead><tr><th>投票日</th><th>同日舉行的選舉</th><th>案</th><th>公投投票率</th><th>同日選舉投票率</th><th>落差</th><th>通過</th></tr></thead><tbody>`;
+    for (const r of REF) {
+      const t = roundTurn(r), et = r.el ? turnout(r.el, NATION) : null;
+      h += `<tr data-k="${r.cases[0].id}" class="${r.cases.some(c => c.id === S.rCase) ? "sel" : ""}"><td>${dateTxt(r.date)}</td>` +
+        `<td><i class="dot" style="background:${r.bundle ? RC.bundled : RC.solo}"></i>${r.bundle ? r.bundleName : "單獨舉行"}${r.note ? `<div class="hint">${r.note}</div>` : ""}</td>` +
+        `<td>${r.cases.map(c => c.kind === "修憲複決" ? "修憲複決" : c.no).join("、")}</td><td><b>${t.toFixed(2)}%</b></td>` +
+        `<td>${et == null ? "—" : et.toFixed(2) + "%"}</td><td>${et == null ? "—" : `<span class="delta-down">${fmtD(t - et)}</span>`}</td>` +
+        `<td>${r.cases.filter(c => c.passed).length}／${r.cases.length}</td></tr>`;
+    }
+    const t = $("#refRounds"); t.innerHTML = h + "</tbody>";
+    t.querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => { S.rCase = tr.dataset.k; update(); });
+    $("#refRoundsNote").textContent = "同一天多案時，公投投票率取各案中最高者（各案需分別領票，投票數略有差異）。落差＝公投投票率－同日選舉投票率（百分點）。";
+  }
+  function renderRefChart() {
+    const el = $("#refChart"); el.style.height = "300px";
+    const w = el.clientWidth || 600, h = 300, m = { t: 22, r: 10, b: 46, l: 44 };
+    const x = d3.scaleBand().domain(REF.map(r => r.date)).range([m.l, w - m.r]).padding(0.32);
+    const y = d3.scaleLinear().domain([0, 90]).range([h - m.b, m.t]);
+    const svg = d3.select(el).selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${w} ${h}`);
+    svg.selectAll("*").remove();
+    svg.append("g").selectAll("line").data(y.ticks(4)).join("line").attr("class", "grid-line")
+      .attr("x1", m.l).attr("x2", w - m.r).attr("y1", d => y(d)).attr("y2", d => y(d));
+    svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat(d => d + "%").tickSize(0)).select(".domain").remove();
+    const ax = svg.append("g").attr("class", "axis").attr("transform", `translate(0,${h - m.b})`)
+      .call(d3.axisBottom(x).tickFormat(d => d.slice(0, 7).replace("-", "/")).tickSizeOuter(0));
+    ax.selectAll(".tick").append("text").attr("y", 28).attr("fill", cssVar("--muted")).attr("font-size", 10.5)
+      .text(d => { const r = REF.find(q => q.date === d); return r.bundle ? { P: "＋總統", T: "＋立委", L: "＋九合一" }[r.bundle[0]] : "單獨舉行"; });
+    const bw = x.bandwidth();
+    const g = svg.append("g").selectAll("g").data(REF).join("g").attr("transform", r => `translate(${x(r.date)},0)`).style("cursor", "pointer")
+      .on("click", (ev, r) => { S.rCase = r.cases[0].id; update(); })
+      .on("mousemove", (ev, r) => {
+        const t = roundTurn(r), et = r.el ? turnout(r.el, NATION) : null;
+        showTip(ev, `<b>${dateTxt(r.date)}｜${r.cases.length} 案</b><div class="row"><span>公投投票率</span><b>${t.toFixed(2)}%</b></div>` +
+          (et != null ? `<div class="row"><span>${r.bundleName}</span><b>${et.toFixed(2)}%</b></div><div class="row"><span>落差</span><b>${fmtD(t - et)}</b></div>` : `<div class="muted">單獨舉行</div>`) +
+          `<div class="muted">${r.cases.map(c => `${c.kind === "修憲複決" ? "修憲" : c.no} ${c.short}`).join("<br>")}</div>`);
+      })
+      .on("mouseleave", hideTip);
+    g.append("rect").attr("x", 0).attr("width", bw).attr("y", r => y(roundTurn(r))).attr("height", r => y(0) - y(roundTurn(r)))
+      .attr("rx", 4).attr("fill", r => r.bundle ? RC.bundled : RC.solo).attr("opacity", r => r.cases.some(c => c.id === S.rCase) ? 1 : 0.78);
+    g.append("text").attr("x", bw / 2).attr("y", r => y(roundTurn(r)) - 6).attr("text-anchor", "middle").attr("font-size", 12).attr("font-weight", 700)
+      .attr("fill", cssVar("--ink")).text(r => roundTurn(r).toFixed(1));
+    const gb = g.filter(r => r.el);
+    gb.append("line").attr("x1", -4).attr("x2", bw + 4).attr("y1", r => y(turnout(r.el, NATION))).attr("y2", r => y(turnout(r.el, NATION)))
+      .attr("stroke", cssVar("--ink")).attr("stroke-width", 2).attr("stroke-dasharray", "4 2");
+    gb.append("text").attr("x", bw + 6).attr("y", r => y(turnout(r.el, NATION))).attr("dy", "0.35em").attr("font-size", 10.5).attr("fill", cssVar("--muted"))
+      .text(r => bw > 46 ? turnout(r.el, NATION).toFixed(1) : "");
+    $("#refChartLegend").innerHTML = `<span><i class="dot" style="background:${RC.bundled}"></i>與選舉同日的公投</span><span><i class="dot" style="background:${RC.solo}"></i>單獨舉行的公投</span><span>虛線＝同日選舉的全國投票率</span>`;
+  }
+
+  function renderRefCases() {
+    if (!REF) return;
+    let h = "";
+    for (const r of REF) {
+      h += `<div class="ref-round"><div class="ref-round-h"><b>${dateTxt(r.date)}</b><span class="hint"><i class="dot" style="background:${r.bundle ? RC.bundled : RC.solo}"></i>${r.bundle ? "與" + r.bundleName + "同日" : "單獨舉行"}・${r.rule}</span></div><div class="case-grid">`;
+      for (const c of r.cases) {
+        const a = rAgree(c, NATION), gt = gate(c);
+        h += `<button class="case-card${c.id === S.rCase ? " on" : ""}" data-k="${c.id}">` +
+          `<div class="cc-top"><span class="cc-no">${caseNo(c)}</span><span class="badge ${c.passed ? "ok" : "no"}">${c.passed ? "通過" : "未通過"}</span></div>` +
+          `<div class="cc-title">${c.short}</div>` +
+          `<div class="agree-bar" title="同意 ${a.toFixed(1)}%／不同意 ${(100 - a).toFixed(1)}%"><span style="width:${a}%;background:${RC.agree}"></span><span style="width:${100 - a}%;background:${RC.disagree}"></span><i></i></div>` +
+          `<div class="cc-meta"><span style="color:${RC.agree}">同意 ${a.toFixed(1)}%</span><span style="color:${RC.disagree}">不同意 ${(100 - a).toFixed(1)}%</span></div>` +
+          `<div class="gauge" title="${gt.label} ${gt.v.toFixed(1)}%，門檻 ${gt.t}%"><span style="width:${Math.min(100, gt.v / 80 * 100)}%;background:${gt.v >= gt.t ? RC.agree : "var(--muted)"}"></span><i style="left:${gt.t / 80 * 100}%"></i></div>` +
+          `<div class="cc-meta"><span>${gt.label} <b>${gt.v.toFixed(1)}%</b>（門檻 ${gt.t}%）</span></div>` +
+          `<div class="cc-by">投票率 ${rTurn(c, NATION).toFixed(1)}%・提案：${c.by}</div></button>`;
+      }
+      h += `</div></div>`;
+    }
+    const el = $("#refCaseList"); el.innerHTML = h;
+    el.querySelectorAll(".case-card").forEach(b => b.onclick = () => {
+      S.rCase = b.dataset.k; update();
+      $("#c-refMap").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  function renderRefMap() {
+    if (!REF) return;
+    const c = refCase(); S.rCase = c.id;
+    const cs = $("#refCaseSel");
+    cs.innerHTML = [...REF].reverse().map(r => `<optgroup label="${dateTxt(r.date)}">` +
+      r.cases.map(k => `<option value="${k.id}" ${k.id === c.id ? "selected" : ""}>${caseNo(k)} ${k.short}</option>`).join("") + `</optgroup>`).join("");
+    cs.onchange = () => { S.rCase = cs.value; update(); };
+    const opts = R_METRICS.filter(([id]) => id !== "gap" || c.round.el);
+    if (!opts.some(o => o[0] === S.rMetric)) S.rMetric = "turn";
+    segInto($("#refMetric"), opts, S.rMetric, id => { S.rMetric = id; update(); });
+    const m = S.rMetric, mName = R_METRICS.find(x => x[0] === m)[1];
+    const nat = rVal(c, NATION);
+    $("#refMapTitle").textContent = `${dateTxt(c.round.date)} ${caseNo(c)} ${c.short}・${mName}（全國 ${rFmt(nat)}）`;
+    $("#refTopic").innerHTML = `${c.topic.replace(/\n/g, "<br>")}<span class="hint">　提案：${c.by}・${c.passed ? "通過" : "未通過"}${c.round.el ? `・同日：${c.round.bundleName}` : "・單獨舉行"}</span>`;
+    const vals = COUNTIES.map(k => rVal(c, k)).filter(v => v != null);
+    const sc = rScale(vals, m);
+    const el = $("#refMapEl"); const w = el.clientWidth || 400, h = el.clientHeight || 460;
+    const G = geo(w, h);
+    const svg = d3.select(el).selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${w} ${h}`);
+    drawInsets(svg, G);
+    const tipFor = k => {
+      const r = rRow(c, k); if (!r) return "";
+      const et = rElTurn(c, k);
+      return `<b>${k}｜${caseNo(c)} ${c.short}</b>` +
+        `<div class="row"><span>投票率</span><b>${rTurn(c, k).toFixed(2)}%</b></div>` +
+        (et != null ? `<div class="row"><span>同日選舉投票率</span><b>${et.toFixed(2)}%</b></div>` : "") +
+        `<div class="row"><span>同意率</span><b>${rAgree(c, k).toFixed(1)}%</b></div>` +
+        `<div class="row"><span>同意佔選舉人</span><b>${rAgreeE(c, k).toFixed(1)}%</b></div>` +
+        `<div class="muted">同意 ${fmtN(r.agree)}／不同意 ${fmtN(r.disagree)}／無效 ${fmtN(r.invalid)}<br>投票 ${fmtN(r.voters)}／選舉人 ${fmtN(r.electors)}</div>`;
+    };
+    svg.selectAll("path.county").data(G.feats, d => d.properties.COUNTYCODE).join("path")
+      .attr("class", d => "county" + (norm(d.properties.COUNTYNAME) === S.cR ? " sel" : "")).attr("d", G.path)
+      .attr("fill", d => sc.f(rVal(c, norm(d.properties.COUNTYNAME))))
+      .on("mousemove", (ev, d) => { const t = tipFor(norm(d.properties.COUNTYNAME)); if (t) showTip(ev, t); })
+      .on("mouseleave", hideTip)
+      .on("click", (ev, d) => { const k = norm(d.properties.COUNTYNAME); setCounty(S.cR === k ? NATION : k); });
+    svg.selectAll("path.county.sel").raise();
+    svg.selectAll("text.val").data(G.feats, d => d.properties.COUNTYCODE).join("text").attr("class", "val")
+      .attr("x", d => G.path.centroid(d)[0]).attr("y", d => G.path.centroid(d)[1]).attr("text-anchor", "middle").attr("dy", "0.35em")
+      .text(d => { const v = rVal(c, norm(d.properties.COUNTYNAME)); return v == null ? "" : m === "gap" ? fmtD(v) : v.toFixed(1); });
+    const [a, b] = d3.extent(vals);
+    $("#refLegend").innerHTML = m === "agree"
+      ? `<span>不同意較多</span><span class="bar" style="background:linear-gradient(90deg,${sc.f(50 - sc.span)},${sc.f(50)},${sc.f(50 + sc.span)})"></span><span>同意較多</span>`
+      : m === "gap"
+        ? `<span>${fmtD(a)}</span><span class="bar" style="background:linear-gradient(90deg,${sc.f(sc.mid - sc.span)},${sc.f(sc.mid)},${sc.f(sc.mid + sc.span)})"></span><span>${fmtD(b)}</span>`
+        : `<span>${a.toFixed(1)}%</span><span class="bar" style="background:linear-gradient(90deg,${sc.f(a)},${sc.f((a + b) / 2)},${sc.f(b)})"></span><span>${b.toFixed(1)}%</span>`;
+    // 排名
+    $("#refRankTitle").textContent = `縣市排名・${mName}`;
+    const ranks = COUNTIES.map(k => ({ k, v: rVal(c, k) })).filter(d => d.v != null).sort((p, q) => q.v - p.v);
+    const lo = m === "gap" ? Math.floor((d3.min(ranks, d => d.v) - 2) / 5) * 5 : m === "agree" ? 0 : Math.max(0, Math.floor((d3.min(ranks, d => d.v) - 5) / 5) * 5);
+    const hi = m === "gap" ? Math.max(0, Math.ceil((d3.max(ranks, d => d.v) + 1) / 5) * 5) : m === "agree" ? 100 : Math.min(100, Math.ceil((d3.max(ranks, d => d.v) + 5) / 10) * 10);
+    const pos = v => (v - lo) / (hi - lo) * 100;
+    const gt = gate(c);
+    const thr = (m === "agreeE" && gt.label === "同意佔選舉人") || (m === "turn" && gt.label === "投票率") ? gt.t : null;
+    $("#refRank").innerHTML = ranks.map((d, i) => `<div class="rank-row ${d.k === S.cR ? "on" : ""}" data-c="${d.k}"><span class="seat-name">${i + 1}. ${d.k}</span>` +
+      `<span class="track"><span class="fill" style="width:${pos(d.v)}%;background:${sc.f(d.v)}"></span><i class="nat" style="left:${pos(nat)}%"></i>` +
+      (thr != null && thr > lo && thr < hi ? `<i class="thr" style="left:${pos(thr)}%"></i>` : "") + `</span>` +
+      `<span class="n">${rFmt(d.v)}<small class="${d.v >= nat ? "delta-up" : "delta-down"}">${fmtD(d.v - nat)}</small></span></div>`).join("") +
+      `<p class="note">虛線＝全國 ${rFmt(nat)}${thr != null && thr > lo && thr < hi ? `；紅線＝通過門檻 ${thr}%` : ""}；長條起點為 ${m === "gap" ? fmtD(lo) : lo + "%"}。` +
+      (m === "gap" ? `負值＝公投投票率低於同日${c.round.bundleName}（有人領了選票卻沒領公投票）；2018 起公投選舉人另含 18–19 歲、選舉不含，比較時請留意。` : "") + `</p>`;
+    $("#refRank").querySelectorAll(".rank-row").forEach(r => r.onclick = () => setCounty(S.cR === r.dataset.c ? NATION : r.dataset.c));
+  }
+
+  function renderRefTable() {
+    if (!REF) return;
+    const m = S.rMetric, mName = R_METRICS.find(x => x[0] === m)[1];
+    const cases = refAll().filter(c => m !== "gap" || c.round.el);
+    $("#refTblTitle").textContent = `縣市 × 公投案・${mName}`;
+    const rows = [NATION, ...COUNTIES].map((k, i) => {
+      const cells = cases.map(c => rVal(c, k));
+      return { k, i, cells, avg: d3.mean(cells.filter(v => v != null)) };
+    });
+    const key = S.rSort.key, asc = S.rSort.asc;
+    const getK = r => key === "__order" ? r.i : key === "__name" ? r.k : key === "avg" ? r.avg : r.cells[cases.findIndex(c => c.id === key)];
+    const body = rows.slice(1).sort((a, b) => { const x = getK(a), y = getK(b); if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1); });
+    const sc = rScale(rows.slice(1).flatMap(r => r.cells.filter(v => v != null)), m);
+    const th = (k, html, cls = "") => `<th data-k="${k}" class="${cls}${key === k ? ` sorted${asc ? " asc" : ""}` : ""}">${html}</th>`;
+    let h = `<thead><tr>${th("__name", "縣市")}` + cases.map(c => th(c.id, `<span class="yr">${c.round.date.slice(0, 7).replace("-", "/")}</span><span class="ty ref-th${c.id === S.rCase ? " on" : ""}" title="${c.topic.replace(/"/g, "&quot;")}">${c.kind === "修憲複決" ? "修憲" : c.no} ${c.short}</span>`)).join("") +
+      th("avg", "平均", "sum") + `</tr></thead><tbody>`;
+    for (const r of [rows[0], ...body]) {
+      h += `<tr class="${r.k === NATION ? "nation " : ""}${r.k === S.cR ? "sel" : ""}" data-c="${r.k}"><td>${r.k}</td>`;
+      r.cells.forEach((v, j) => {
+        if (v == null) { h += `<td class="cell na">—</td>`; return; }
+        const bg = sc.f(v);
+        h += `<td class="cell" data-k="${cases[j].id}" style="background:${bg};color:${inkFor(bg)}"><span class="pv">${rFmt(v)}</span></td>`;
+      });
+      h += `<td class="sum base">${rFmt(r.avg)}</td></tr>`;
+    }
+    const t = $("#refTbl"); t.innerHTML = h + "</tbody>";
+    t.querySelectorAll("th").forEach(el => el.onclick = () => {
+      const k = el.dataset.k;
+      if (key === k) S.rSort.asc = !S.rSort.asc; else S.rSort = { key: k, asc: k === "__name" };
+      if (cases.some(c => c.id === k)) S.rCase = k;
+      update();
+    });
+    t.querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => setCounty(S.cR === tr.dataset.c ? NATION : tr.dataset.c));
+    t.querySelectorAll("td.cell[data-k]").forEach(td => {
+      td.onmousemove = ev => {
+        const c = cases.find(x => x.id === td.dataset.k); const k = td.parentElement.dataset.c; const r = rRow(c, k);
+        showTip(ev, `<b>${k}｜${dateTxt(c.round.date)} ${caseNo(c)} ${c.short}</b><div class="row"><span>投票率</span><b>${rTurn(c, k).toFixed(2)}%</b></div>` +
+          (c.round.el ? `<div class="row"><span>同日選舉投票率</span><b>${rElTurn(c, k).toFixed(2)}%</b></div>` : "") +
+          `<div class="row"><span>同意率</span><b>${rAgree(c, k).toFixed(1)}%</b></div><div class="row"><span>同意佔選舉人</span><b>${rAgreeE(c, k).toFixed(1)}%</b></div>` +
+          `<div class="muted">同意 ${fmtN(r.agree)}／不同意 ${fmtN(r.disagree)}・投票 ${fmtN(r.voters)}／選舉人 ${fmtN(r.electors)}</div>`);
+      };
+      td.onmouseleave = hideTip;
+    });
+    $("#refTblNote").textContent = m === "gap" ? "只列與選舉同日的公投；數值＝公投投票率－同日選舉投票率（百分點）。"
+      : m === "agree" ? "同意率＝同意 ÷（同意＋不同意）；綠＝同意多於不同意，褐＝不同意較多。" : "指標可在上方地圖切換：投票率／同意率／同意佔選舉人／公投−同日選舉。";
+  }
+
   /* ---------- tooltip ---------- */
   function showTip(ev, html) {
     tip.innerHTML = html; tip.hidden = false;
@@ -1178,6 +1440,7 @@
     compare: () => { renderControls(); renderMap(); renderTable(); },
     townsHead: renderTownsHead, townsMap: renderTownsMap, townsCounty: renderTownsCounty,
     turnHead: renderTurnHead, turnTrend: renderTurnTrend, turnMap: renderTurnMap, turnTable: renderTurnTable,
+    refHead: renderRefHead, refCases: renderRefCases, refMap: renderRefMap, refTable: renderRefTable,
   };
   function update() {
     hideTip();

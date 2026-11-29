@@ -24,6 +24,10 @@
 **投票率**
 - 各次總統、立委（不分區）、縣市長選舉的全國與各縣市投票率：最新概況、歷年趨勢（可疊一個縣市與全國比較）、地圖＋排名（投票率或與全國差距）、縣市 × 選舉總表
 
+**公投**
+- 2004–2025 全國性公投 21 案＋2022 修憲複決：各案同意率、通過門檻、與哪場選舉同日（綁大選 vs 單獨舉行）
+- 各次公投投票率 vs 同日選舉投票率；單一案的縣市地圖＋排名（投票率／同意率／同意佔選舉人／公投−同日選舉）、縣市 × 公投案總表
+
 **鄉鎮市長**
 - 1998–2026 各屆鄉鎮市長（2014 起含直轄市山地原住民區長）：各黨當選鄉鎮數、歷屆變化、選情指標
 - 鄉鎮版圖地圖（依當選政黨著色，顏色深淺＝領先差距）、各縣市當選數
@@ -49,6 +53,7 @@ python3 scripts/build_seats.py       # 計算議會、立法院席次 → data/s
 python3 scripts/fetch_2026_cec.py    # 2026 九合一（中選會計票網站；選舉資料庫收錄前暫用）
 python3 scripts/build_towns.py       # 鄉鎮市長 1998–2026 → data/towns.json
 python3 scripts/fetch_2026_councils.py  # 2026 議員各選區候選人（傾向判斷用）
+python3 scripts/build_referendums.py # 全國性公投＋修憲複決（db.cec.gov.tw）→ data/referendums.json
 python3 scripts/build_leaning.py     # 最後執行：無黨籍分泛藍／泛綠／泛白，改寫 elections／towns／seats
 ```
 

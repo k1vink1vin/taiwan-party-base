@@ -74,8 +74,9 @@ h3 { font-size: 14px; margin: 0 0 8px; font-weight: 700; }
   .topbar-in { padding-top: 10px; padding-bottom: 10px; gap: 8px; }
   .brand h1 { font-size: 18px; }
   .lede { display: none; }
-  .tabs { width: 100%; }
-  .tab { flex: 1; padding: 7px 6px; font-size: 13px; }
+  .tabs { width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: 1 0 auto; padding: 7px 9px; font-size: 13px; }
 }
 
 main { padding-top: 20px; padding-bottom: 48px; }
@@ -282,3 +283,36 @@ td .vv { display: block; font-size: 11px; opacity: .8; }
 .rank-row .n small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; line-height: 1.1; }
 .delta-up { color: #15803d; } .delta-down { color: #b91c1c; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .delta-up { color: #4ade80; } :root:not([data-theme="light"]) .delta-down { color: #f87171; } }
+
+/* ---------- 公投 ---------- */
+.ref-rounds { margin-top: 14px; }
+.ref-rounds tbody tr { cursor: pointer; }
+.ref-rounds td .dot, .ref-round-h .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.ref-round { margin-bottom: 18px; }
+.ref-round-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.case-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.case-card {
+  appearance: none; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; min-width: 0;
+}
+.case-card:hover { border-color: var(--muted); }
+.case-card.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--card); }
+.case-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.cc-top { display: flex; justify-content: space-between; align-items: center; }
+.cc-no { font-size: 12px; font-weight: 700; color: var(--muted); }
+.cc-title { font-weight: 700; font-size: 15px; line-height: 1.35; }
+.cc-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.cc-meta b { color: var(--ink); }
+.cc-by { font-size: 11.5px; color: var(--muted); }
+.badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.badge.ok { background: #0f766e; color: #fff; }
+.badge.no { background: var(--chip); color: var(--muted); border: 1px solid var(--line); }
+.agree-bar { position: relative; display: flex; height: 10px; border-radius: 5px; overflow: hidden; }
+.agree-bar i { position: absolute; left: 50%; top: -2px; bottom: -2px; border-left: 2px solid var(--card); }
+.gauge { position: relative; height: 6px; background: var(--empty); border-radius: 3px; }
+.gauge span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.gauge i, .rank-row .thr { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid #dc2626; }
+.ref-topic { margin: 0 0 14px; font-size: 13.5px; line-height: 1.6; background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.ref-th { display: block; max-width: 84px; white-space: normal; line-height: 1.25; font-size: 11px; }
+.ref-th.on { color: var(--accent); font-weight: 700; }
+.ref-rounds th:nth-child(2), .ref-rounds td:nth-child(2) { text-align: left; }
