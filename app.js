@@ -62,10 +62,11 @@
       layout: ["localHead", "midterm", "localBase", "chartCard", "seats", "evo", "compare", "cands"] },
     towns: { name: "鄉鎮市長", types: [], layout: ["townsHead", "townsMap", "townsCounty"] },
     turnout: { name: "投票率", types: [], layout: ["turnHead", "turnTrend", "turnMap", "turnTable"] },
+    swing: { name: "搖擺鄉鎮", types: [], layout: ["swHead", "swMap", "swTable"] },
     ref: { name: "公投", types: [], layout: ["refHead", "refCases", "refLocal", "refMap", "refTable"] },
     about: { name: "資料說明", types: [], layout: ["about"] },
   };
-  const ALL_COMPS = ["centralKpi", "localHead", "midterm", "localBase", "chartCard", "evo", "seats", "compare", "cands", "townsHead", "townsMap", "townsCounty", "turnHead", "turnTrend", "turnMap", "turnTable", "refHead", "refCases", "refLocal", "refMap", "refTable", "about"];
+  const ALL_COMPS = ["centralKpi", "localHead", "midterm", "localBase", "chartCard", "evo", "seats", "compare", "cands", "townsHead", "townsMap", "townsCounty", "turnHead", "turnTrend", "turnMap", "turnTable", "refHead", "refCases", "refLocal", "refMap", "refTable", "swHead", "swMap", "swTable", "about"];
   const PRESETS = [
     { id: "all", name: "全部", f: () => true },
     { id: "pres", name: "只看總統", f: e => e.type === "president" },
@@ -89,6 +90,7 @@
     chart: { central: "president", local: "all" }, seatTab: "county", tYear: null, cT: null,
     cU: NATION, uE: null, uMode: "rate", uTypes: "all", uSort: { key: "__order", asc: true },
     cR: NATION, rCase: null, rMetric: "turn", rSort: { key: "__order", asc: true },
+    cW: NATION, wFrom: "L2022", wTo: "L2026", wGroup: "bloc", wMode: "gain", wFlip: false, wSort: { key: "m", asc: false },
   };
   let E, COUNTIES, topo, SEATS, TOWNS = null, townTopo = null, townsLoading = false, laidOut = null;
   const $ = s => document.querySelector(s);
@@ -121,6 +123,7 @@
     else if (S.view === "towns") S.cT = c;
     else if (S.view === "turnout") S.cU = c;
     else if (S.view === "ref") S.cR = c;
+    else if (S.view === "swing") S.cW = c;
     else S.cC = c;
     update();
   }
@@ -146,7 +149,14 @@
       else if (S.view === "towns") { if (c !== NATION) S.cT = c; }
       else if (S.view === "turnout") S.cU = c;
       else if (S.view === "ref") S.cR = c;
+      else if (S.view === "swing") S.cW = c;
       else S.cC = c;
+    }
+    if (S.view === "swing") {
+      const pr = (p.get("w") || "").split(">");
+      if (pr.length === 2) [S.wFrom, S.wTo] = pr;
+      if (p.get("g") === "bloc" || p.get("g") === "party") S.wGroup = p.get("g");
+      if (p.get("md") === "gain" || p.get("md") === "margin") S.wMode = p.get("md");
     }
     if (p.get("y")) { if (S.view === "turnout") S.uE = p.get("y"); else S.tYear = p.get("y"); }
     if (p.get("u") === "diff" || p.get("u") === "rate") S.uMode = p.get("u");
@@ -168,6 +178,8 @@
       p.set("c", S.cU); if (S.uE) p.set("y", S.uE); p.set("u", S.uMode);
     } else if (S.view === "ref") {
       p.set("c", S.cR); if (S.rCase) p.set("k", S.rCase); p.set("r", S.rMetric);
+    } else if (S.view === "swing") {
+      p.set("c", S.cW || NATION); p.set("w", S.wFrom + ">" + S.wTo); p.set("g", S.wGroup); p.set("md", S.wMode);
     } else if (S.view !== "about") {
       p.set("c", cur()); p.set("p", S.party); p.set("m", S.metric); p.set("s", S.mapStat);
       if (S.sel.size !== E.length) p.set("e", [...S.sel].join(","));
@@ -1523,6 +1535,236 @@
       : m === "agree" ? "同意率＝同意 ÷（同意＋不同意）；綠＝同意多於不同意，褐＝不同意較多。" : "指標可在上方地圖切換：投票率／同意率／同意佔選舉人／公投−同日選舉。";
   }
 
+  /* ---------- 搖擺鄉鎮（縣市長選舉，各鄉鎮市區得票率變化） ---------- */
+  let SW = null, swLoading = false;
+  const SW_GROUPS = {
+    party: [
+      { id: "KMT", name: "國民黨", color: "#1f2fb0", of: ["KMT"] },
+      { id: "DPP", name: "民進黨", color: "#0f9a4a", of: ["DPP"] },
+      { id: "TPP", name: "民眾黨", color: "#1aa6b0", of: ["TPP"] },
+      { id: "IND", name: "無黨籍", color: "#5c5420", of: ["IND", "INDB", "INDG", "INDW"] },
+      { id: "OTH", name: "其他", color: "#8a8f98", of: ["OTH", "PFP", "NP", "NPSU", "NPP", "TSU", "TSP"] },
+    ],
+    bloc: [
+      { id: "B", name: "泛藍", color: "#1f2fb0", of: ["KMT", "PFP", "NP", "NPSU", "INDB"] },
+      { id: "G", name: "泛綠", color: "#0f9a4a", of: ["DPP", "TSU", "NPP", "TSP", "INDG"] },
+      { id: "W", name: "泛白", color: "#1aa6b0", of: ["TPP", "INDW"] },
+      { id: "IND", name: "無黨籍（未知）", color: "#5c5420", of: ["IND"] },
+      { id: "OTH", name: "其他", color: "#8a8f98", of: ["OTH"] },
+    ],
+  };
+  const SW_BINS = [5, 10, 20, 30, 50];
+  const SW_LABELS = ["0~5", "5~10", "10~20", "20~30", "30~50", "50~100"];
+  const swGroups = () => SW_GROUPS[S.wGroup];
+  const swGroupOf = code => swGroups().find(g => g.of.includes(code)) || swGroups()[swGroups().length - 1];
+  const swShade = (color, d) => d3.interpolateLab("#f1f1ef", color)([0.2, 0.35, 0.5, 0.65, 0.82, 1][d3.bisect(SW_BINS, d)]);
+  function loadSwing() {
+    if (SW || swLoading) return;
+    swLoading = true;
+    Promise.all([fetch("data/swing.json").then(r => r.json()), townTopo ? townTopo : fetch("data/towns-10t.json").then(r => r.json())])
+      .then(([d, t]) => { SW = d; townTopo = t; update(); })
+      .catch(err => { $("#swKpis").innerHTML = `<p>資料載入失敗：${err}</p>`; });
+  }
+  const swEl = id => SW.elections.find(e => e.id === id);
+  /** 某場選舉某鄉鎮（或整個縣市／全國）的各陣營得票：{electors, valid, by:{gid: votes}} */
+  function swTown(e, county, tc) {
+    const c = e.counties[county]; const t = c && c.towns[tc]; if (!t) return null;
+    const by = {};
+    c.cands.forEach((k, i) => { const g = swGroupOf(k.party === "IND" && k.lean ? "IND" + k.lean : k.party).id; by[g] = (by[g] || 0) + t[3][i]; });
+    return { electors: t[0], voters: t[1], valid: t[2], by };
+  }
+  function swSum(list) {
+    const out = { electors: 0, voters: 0, valid: 0, by: {} };
+    for (const x of list) if (x) {
+      out.electors += x.electors; out.voters += x.voters; out.valid += x.valid;
+      for (const [g, v] of Object.entries(x.by)) out.by[g] = (out.by[g] || 0) + v;
+    }
+    return out;
+  }
+  const swShare = (x, g) => x && x.valid ? (x.by[g] || 0) / x.valid * 100 : 0;
+  const swLead = x => Object.entries(x.by).sort((a, b) => b[1] - a[1])[0]?.[0];
+  /** 兩場之間的變化：gain 模式＝增幅最大的陣營；margin 模式＝綠減藍差距變化 */
+  function swDelta(a, b) {
+    const ids = swGroups().map(g => g.id);
+    const d = Object.fromEntries(ids.map(g => [g, swShare(b, g) - swShare(a, g)]));
+    const top = ids.reduce((x, y) => d[y] > d[x] ? y : x);
+    const [G, B] = S.wGroup === "bloc" ? ["G", "B"] : ["DPP", "KMT"];
+    const ran = g => (a.by[g] || 0) + (b.by[g] || 0) > 0;   // 兩屆都沒人參選 → 藍綠差距無意義
+    return { d, top, gain: d[top], margin: ran(G) && ran(B) ? d[G] - d[B] : null, flip: swLead(a) !== swLead(b), from: swLead(a), to: swLead(b) };
+  }
+  function swRows() {
+    const A = swEl(S.wFrom), B = swEl(S.wTo);
+    const rows = [];
+    for (const [tc, [county, town]] of Object.entries(SW.towns)) {
+      const a = swTown(A, county, tc), b = swTown(B, county, tc);
+      if (!a || !b) continue;
+      rows.push({ tc, county, town, a, b, ...swDelta(a, b) });
+    }
+    return rows;
+  }
+  function swFill(r) {
+    if (S.wMode === "margin") {
+      if (r.margin == null) return "#b9b9b9";
+      const [G, B] = S.wGroup === "bloc" ? ["G", "B"] : ["DPP", "KMT"];
+      const g = swGroups().find(x => x.id === (r.margin >= 0 ? G : B));
+      return swShade(g.color, Math.abs(r.margin));
+    }
+    if (r.gain <= 0) return "#7a7a7a";
+    return swShade(swGroups().find(g => g.id === r.top).color, r.gain);
+  }
+  function swTip(r) {
+    const A = swEl(S.wFrom), B = swEl(S.wTo);
+    const gs = swGroups().filter(g => r.a.by[g.id] || r.b.by[g.id]);
+    const ca = SW_CANDS(A, r.county), cb = SW_CANDS(B, r.county);
+    return `<b>${r.county}${r.town}</b>` +
+      `<div class="row"><span></span><span class="muted">${A.year}　→　${B.year}</span></div>` +
+      gs.map(g => `<div class="row"><span><i class="dot" style="background:${g.color}"></i>${g.name}</span>` +
+        `<b>${swShare(r.a, g.id).toFixed(1)}% → ${swShare(r.b, g.id).toFixed(1)}%　<span style="color:${r.d[g.id] >= 0 ? g.color : "#b91c1c"}">${r.d[g.id] >= 0 ? "+" : ""}${r.d[g.id].toFixed(1)}</span></b></div>`).join("") +
+      `<div class="row"><span>投票率</span><b>${fmtPct(r.a.voters / r.a.electors)} → ${fmtPct(r.b.voters / r.b.electors)}</b></div>` +
+      (r.flip ? `<div class="muted">領先翻轉：${swName(r.from)} → ${swName(r.to)}</div>` : "") +
+      `<div class="muted">${A.year}：${ca}<br>${B.year}：${cb}</div>`;
+  }
+  const swCode = k => k.party === "IND" && k.lean ? "IND" + k.lean : k.party;
+  /** 該縣市實際當選人（得票最高者） */
+  function swWinner(e, county) {
+    const c = e.counties[county];
+    return c.cands.map((k, i) => [k, d3.sum(Object.values(c.towns), t => t[3][i])]).sort((a, b) => b[1] - a[1])[0][0];
+  }
+  const swName = id => (swGroups().find(g => g.id === id) || {}).name || id;
+  function SW_CANDS(e, county) {
+    const c = e.counties[county]; if (!c) return "";
+    const tot = c.cands.map((k, i) => [k, d3.sum(Object.values(c.towns), t => t[3][i])]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    return tot.map(([k]) => `${k.name}（${k.party === "OTH" ? k.partyName : k.party === "IND" ? indName(k.lean ? "IND" + k.lean : "IND") : PARTY_NAME[k.party]}）`).join("、");
+  }
+
+  function renderSwHead() {
+    if (!SW) { $("#swKpis").innerHTML = `<p class="note">載入中…</p>`; loadSwing(); return; }
+    const ids = SW.elections.map(e => e.id);
+    if (!ids.includes(S.wFrom)) S.wFrom = ids[ids.length - 2];
+    if (!ids.includes(S.wTo)) S.wTo = ids[ids.length - 1];
+    if (S.wFrom === S.wTo) S.wFrom = ids[Math.max(0, ids.indexOf(S.wTo) - 1)];
+    const pairs = ids.slice(1).map((t, i) => [ids[i] + ">" + t, `${ids[i].slice(1)} → ${t.slice(1)}`]).concat([[ids[0] + ">" + ids[ids.length - 1], `${ids[0].slice(1)} → ${ids[ids.length - 1].slice(1)}`]]);
+    segInto($("#swPair"), pairs, S.wFrom + ">" + S.wTo, v => { [S.wFrom, S.wTo] = v.split(">"); update(); });
+    segInto($("#swGroup"), [["bloc", "依陣營（無黨籍併入傾向）"], ["party", "依政黨"]], S.wGroup, v => { S.wGroup = v; update(); });
+    segInto($("#swMode"), [["gain", "增幅最大的一方"], ["margin", "藍綠差距變化"]], S.wMode, v => { S.wMode = v; update(); });
+    const A = swEl(S.wFrom), B = swEl(S.wTo);
+    $("#swTitle").textContent = `${A.year} → ${B.year} 縣市長選舉・鄉鎮市區搖擺`;
+    const rows = swRows();
+    const sa = swSum(rows.map(r => r.a)), sb = swSum(rows.map(r => r.b));
+    const seats = e => { const m = {}; for (const c of Object.keys(e.counties)) { const w = swGroupOf(swCode(swWinner(e, c))).id; m[w] = (m[w] || 0) + 1; } return m; };
+    const ka = seats(A), kb = seats(B);
+    const gs = swGroups().filter(g => sa.by[g.id] || sb.by[g.id]);
+    let h = gs.map(g => {
+      const d = swShare(sb, g.id) - swShare(sa, g.id);
+      return `<div class="kpi sw-kpi" style="border-top:4px solid ${g.color}"><div class="k-title" style="color:${g.color}">${g.name}</div>` +
+        `<div class="kline small"><span>${A.year}</span><b>${swShare(sa, g.id).toFixed(2)}%・${fmtN(sa.by[g.id] || 0)}・${ka[g.id] || 0} 席</b></div>` +
+        `<div class="kline small"><span>${B.year}</span><b>${swShare(sb, g.id).toFixed(2)}%・${fmtN(sb.by[g.id] || 0)}・${kb[g.id] || 0} 席</b></div>` +
+        `<div class="k-foot">得票率 <b style="color:${d >= 0 ? g.color : "#b91c1c"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</b> 個百分點・${S.wMode === "gain" ? `增幅最大的鄉鎮 <b>${rows.filter(r => r.top === g.id && r.gain > 0).length}</b> 個` : `得票率上升的鄉鎮 <b>${rows.filter(r => r.d[g.id] > 0).length}</b> 個`}</div></div>`;
+    }).join("");
+    const flips = rows.filter(r => r.flip);
+    h += `<div class="kpi"><div class="k-title">領先翻轉的鄉鎮市區・${flips.length} / ${rows.length}</div>` +
+      `<div class="k-list">${d3.rollups(flips, v => v.length, r => r.from + ">" + r.to).sort((a, b) => b[1] - a[1]).map(([k, n]) => { const [f, t] = k.split(">"); return `<span>${swName(f)} → <i class="dot" style="background:${swGroups().find(g => g.id === t)?.color}"></i>${swName(t)} <b>${n}</b></span>`; }).join("") || "無"}</div>` +
+      `<div class="k-foot">投票率 ${fmtPct(sa.voters / sa.electors)} → ${fmtPct(sb.voters / sb.electors)}</div></div>`;
+    $("#swKpis").innerHTML = h;
+  }
+
+  function renderSwMap() {
+    if (!SW) return;
+    const rows = swRows(); const by = new Map(rows.map(r => [r.tc, r]));
+    const focus = S.cW && S.cW !== NATION ? S.cW : null;
+    $("#swMapTitle").textContent = focus ? `${focus}・鄉鎮市區搖擺` : "全國・鄉鎮市區搖擺";
+    const el = $("#swMap"); const w = el.clientWidth || 500, h = el.clientHeight || 600;
+    let feats = topojson.feature(townTopo, townTopo.objects.towns).features;
+    const svg = d3.select(el).selectAll("svg").data([0]).join("svg").attr("viewBox", `0 0 ${w} ${h}`);
+    svg.selectAll("*").remove();
+    let pathOf;
+    if (focus) {
+      feats = feats.filter(f => norm(f.properties.COUNTYNAME) === focus);
+      const p = d3.geoPath(d3.geoMercator().fitExtent([[8, 8], [w - 8, h - 8]], { type: "FeatureCollection", features: feats }));
+      pathOf = () => p;
+    } else {
+      const OUTER = { "09007": "連江縣", "09020": "金門縣" };
+      const iw = Math.min(104, w * 0.23), ih = Math.min(80, h * 0.16);
+      const boxes = { "09007": [6, 6, iw, ih], "09020": [6, 12 + ih, iw, ih] };
+      const paths = { main: d3.geoPath(d3.geoMercator().fitExtent([[iw * 0.58, 6], [w - 6, h - 6]], { type: "FeatureCollection", features: feats.filter(f => !OUTER[f.properties.COUNTYCODE]) })) };
+      for (const [code, [bx, bby, bw, bh]] of Object.entries(boxes))
+        paths[code] = d3.geoPath(d3.geoMercator().fitExtent([[bx + 8, bby + 16], [bx + bw - 8, bby + bh - 6]], { type: "FeatureCollection", features: feats.filter(f => f.properties.COUNTYCODE === code) }));
+      pathOf = code => paths[code] || paths.main;
+      drawInsets(svg, { boxes, OUTER });
+    }
+    svg.append("g").selectAll("path").data(feats).join("path").attr("class", d => "town" + (by.get(d.properties.TOWNCODE)?.flip && S.wFlip ? " flip" : ""))
+      .attr("d", d => pathOf(d.properties.COUNTYCODE)(d))
+      .attr("fill", d => { const r = by.get(d.properties.TOWNCODE); return r ? swFill(r) : "#ddd"; })
+      .on("mousemove", (ev, d) => { const r = by.get(d.properties.TOWNCODE); if (r) showTip(ev, swTip(r)); })
+      .on("mouseleave", hideTip)
+      .on("click", (ev, d) => { S.cW = focus ? NATION : norm(d.properties.COUNTYNAME); hideTip(); update(); });
+    const byCounty = d3.group(feats, f => f.properties.COUNTYCODE);
+    svg.append("g").selectAll("path").data([...byCounty].map(([code]) => ({ code,
+      geom: topojson.merge(townTopo, townTopo.objects.towns.geometries.filter(g => g.properties.COUNTYCODE === code)) })))
+      .join("path").attr("class", "cborder").attr("d", d => pathOf(d.code)(d.geom));
+    if (S.wFlip) svg.selectAll("path.town.flip").raise();
+    // 圖例
+    let lg;
+    if (S.wMode === "margin") {
+      const [G, B] = S.wGroup === "bloc" ? ["G", "B"] : ["DPP", "KMT"];
+      lg = [B, G].map(id => { const g = swGroups().find(x => x.id === id);
+        return `<div class="sw-lg-col"><b style="color:${g.color}">往${g.name}</b>${SW_LABELS.map((l, i) => `<span><i style="background:${swShade(g.color, [2, 7, 15, 25, 40, 60][i])}"></i>+${l}</span>`).join("")}</div>`; }).join("");
+    } else {
+      const used = new Set(rows.filter(r => r.gain > 0).map(r => r.top));
+      lg = swGroups().filter(g => used.has(g.id)).map(g =>
+        `<div class="sw-lg-col"><b style="color:${g.color}">${g.name}</b>${SW_LABELS.map((l, i) => `<span><i style="background:${swShade(g.color, [2, 7, 15, 25, 40, 60][i])}"></i>+${l}</span>`).join("")}</div>`).join("");
+    }
+    $("#swLegend").innerHTML = lg;
+    $("#swLegendNote").innerHTML = (S.wMode === "margin"
+      ? "顏色＝兩大陣營得票率差距（綠−藍）往哪邊移動、移動幾個百分點；灰＝兩屆都只有一方參選。"
+      : "顏色＝該鄉鎮得票率增加最多的一方，深淺＝增加幾個百分點（得票率＝佔有效票）。") +
+      ` 點鄉鎮${focus ? "回到全國" : "放大該縣市"}。`;
+    const fb = $("#swFlipBtn"); fb.innerHTML = ""; fb.append(pill("標出領先翻轉的鄉鎮", { checked: S.wFlip, role: "checkbox", onClick: () => { S.wFlip = !S.wFlip; update(); } }));
+    const cs = $("#swCounty"); cs.innerHTML = [NATION, ...COUNTIES].map(c => `<option ${c === (S.cW || NATION) ? "selected" : ""}>${c}</option>`).join("");
+    cs.onchange = () => { S.cW = cs.value; update(); };
+    // 搖擺最大的鄉鎮
+    const list = focus ? rows.filter(r => r.county === focus) : rows;
+    const [G, B] = S.wGroup === "bloc" ? ["G", "B"] : ["DPP", "KMT"];
+    const top = (arr, n = 8) => arr.slice(0, n).map(r => `<div class="sw-row" data-tc="${r.tc}"><span>${focus ? "" : `<small class="muted">${r.county}</small>`}${r.town}${r.flip ? ` <small class="rtag" style="background:${swGroups().find(g => g.id === r.to)?.color}">翻</small>` : ""}</span><b>${r.margin >= 0 ? "+" : ""}${r.margin.toFixed(1)}</b></div>`).join("");
+    const gG = swGroups().find(g => g.id === G), gB = swGroups().find(g => g.id === B);
+    $("#swTop").innerHTML =
+      `<h3 style="color:${gG.color}">最往${gG.name}擺</h3>${top(list.filter(r => r.margin > 0).sort((a, b) => b.margin - a.margin)) || `<p class="note">無</p>`}` +
+      `<h3 style="color:${gB.color}">最往${gB.name}擺</h3>${top(list.filter(r => r.margin < 0).sort((a, b) => a.margin - b.margin)) || `<p class="note">無</p>`}` +
+      `<p class="note">數字＝${gG.name}減${gB.name}的得票率差距變化（百分點）。「翻」＝領先的一方換人。兩屆都只有一方參選的縣市（如金門、連江）不列入。</p>`;
+  }
+
+  function renderSwTable() {
+    if (!SW) return;
+    const A = swEl(S.wFrom), B = swEl(S.wTo);
+    const rows = swRows();
+    const [G, Bk] = S.wGroup === "bloc" ? ["G", "B"] : ["DPP", "KMT"];
+    const gG = swGroups().find(g => g.id === G), gB = swGroups().find(g => g.id === Bk);
+    $("#swTblTitle").textContent = `各縣市 ${A.year} → ${B.year}`;
+    const data = COUNTIES.map((c, i) => {
+      const rs = rows.filter(r => r.county === c); if (!rs.length) return null;
+      const a = swSum(rs.map(r => r.a)), b = swSum(rs.map(r => r.b));
+      const dG = swShare(b, G) - swShare(a, G), dB = swShare(b, Bk) - swShare(a, Bk);
+      const both = [G, Bk].every(g => (a.by[g] || 0) + (b.by[g] || 0) > 0);
+      return { c, i, a, b, dG, dB, m: both ? dG - dB : null, toG: rs.filter(r => r.margin > 0).length, n: rs.length, flips: rs.filter(r => r.flip).length,
+        wa: swGroupOf(swCode(swWinner(A, c))).id, wb: swGroupOf(swCode(swWinner(B, c))).id };
+    }).filter(Boolean);
+    const key = S.wSort.key, asc = S.wSort.asc;
+    data.sort((x, y) => { if (key !== "__order" && (x[key] == null || y[key] == null)) return x[key] == null ? 1 : -1; const p = key === "__order" ? x.i - y.i : (x[key] - y[key]); return asc ? p : -p; });
+    const th = (k, t) => `<th data-k="${k}" class="${key === k ? `sorted${asc ? " asc" : ""}` : ""}">${t}</th>`;
+    const sc = v => { const g = v >= 0 ? gG : gB; return swShade(g.color, Math.abs(v)); };
+    const cellD = v => v == null ? `<td class="na" title="兩屆都只有一方參選">—</td>` : `<td style="background:${sc(v)};color:${inkFor(sc(v))}">${v >= 0 ? "+" : ""}${v.toFixed(1)}</td>`;
+    const dot = id => `<i class="dot" style="background:${swGroups().find(g => g.id === id)?.color}"></i>${swName(id)}`;
+    let h = `<thead><tr>${th("__order", "縣市")}<th>${A.year} 當選</th><th>${B.year} 當選</th>${th("dB", `${gB.name} Δ`)}${th("dG", `${gG.name} Δ`)}${th("m", "差距變化（綠−藍）")}${th("toG", `往${gG.name}的鄉鎮`)}${th("flips", "翻轉鄉鎮")}</tr></thead><tbody>`;
+    for (const r of data) {
+      const wa = swWinner(A, r.c), wb = swWinner(B, r.c);
+      h += `<tr data-c="${r.c}" class="${S.cW === r.c ? "on" : ""}"><td>${r.c}</td><td>${dot(r.wa)} <small class="muted">${wa.name}</small></td><td>${dot(r.wb)} <small class="muted">${wb.name}</small>${r.wa !== r.wb ? ` <small class="rtag" style="background:${swGroups().find(g => g.id === r.wb)?.color}">翻</small>` : ""}</td>` +
+        `<td>${r.dB >= 0 ? "+" : ""}${r.dB.toFixed(1)}</td><td>${r.dG >= 0 ? "+" : ""}${r.dG.toFixed(1)}</td>${cellD(r.m)}<td>${r.toG} / ${r.n}</td><td>${r.flips || ""}</td></tr>`;
+    }
+    $("#swTbl").innerHTML = h + "</tbody>";
+    $("#swTbl").querySelectorAll("th[data-k]").forEach(t => t.onclick = () => { const k = t.dataset.k; S.wSort = { key: k, asc: S.wSort.key === k ? !S.wSort.asc : k === "__order" }; update(); });
+    $("#swTbl").querySelectorAll("tr[data-c]").forEach(t => t.onclick = () => { S.cW = t.dataset.c; update(); document.querySelector("#c-swMap").scrollIntoView({ behavior: "smooth" }); });
+  }
+
   /* ---------- tooltip ---------- */
   function showTip(ev, html) {
     tip.innerHTML = html; tip.hidden = false;
@@ -1541,7 +1783,7 @@
     compare: () => { renderControls(); renderMap(); renderTable(); },
     townsHead: renderTownsHead, townsMap: renderTownsMap, townsCounty: renderTownsCounty,
     turnHead: renderTurnHead, turnTrend: renderTurnTrend, turnMap: renderTurnMap, turnTable: renderTurnTable,
-    refHead: renderRefHead, refCases: renderRefCases, refLocal: renderRefLocal, refMap: renderRefMap, refTable: renderRefTable,
+    swHead: renderSwHead, swMap: renderSwMap, swTable: renderSwTable, refHead: renderRefHead, refCases: renderRefCases, refLocal: renderRefLocal, refMap: renderRefMap, refTable: renderRefTable,
   };
   function update() {
     hideTip();

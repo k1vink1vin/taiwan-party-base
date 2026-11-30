@@ -24,6 +24,9 @@
 **投票率**
 - 各次總統、立委（不分區）、縣市長選舉的全國與各縣市投票率：最新概況、歷年趨勢（可疊一個縣市與全國比較）、地圖＋排名（投票率或與全國差距）、縣市 × 選舉總表
 
+**搖擺鄉鎮**
+- 兩屆縣市長選舉（2014、2018、2022、2026）之間各鄉鎮市區得票率變化地圖：增幅最大的一方／藍綠差距變化，依政黨或陣營；領先翻轉的鄉鎮、擺幅最大排行、各縣市總表
+
 **公投**
 - 2004–2026 全國性公投 22 案＋2022 修憲複決＋地方性公投 6 案（2008–2021）：各案同意率、通過門檻、與哪場選舉同日（綁大選 vs 單獨舉行）
 - 各次公投投票率 vs 同日選舉投票率；單一案的縣市地圖＋排名（投票率／同意率／同意佔選舉人／公投−同日選舉）、縣市 × 公投案總表
@@ -54,8 +57,9 @@ python3 scripts/build_seats.py       # 計算議會、立法院席次 → data/s
 python3 scripts/fetch_2026_cec.py    # 2026 九合一（中選會計票網站；選舉資料庫收錄前暫用）
 python3 scripts/build_towns.py       # 鄉鎮市長 1998–2026 → data/towns.json
 python3 scripts/fetch_2026_councils.py  # 2026 議員各選區候選人（傾向判斷用）
-python3 scripts/build_referendums.py # 全國性公投＋修憲複決（db.cec.gov.tw）→ data/referendums.json
+python3 scripts/build_referendums.py  # 全國性公投＋修憲複決（db.cec.gov.tw）→ data/referendums.json
 python3 scripts/build_leaning.py     # 最後執行：無黨籍分泛藍／泛綠／泛白，改寫 elections／towns／seats
+python3 scripts/build_swing.py [votedata 目錄]  # 在 build_leaning 之後：縣市長各鄉鎮市區得票 → data/swing.json
 ```
 
 - 地圖：[taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT），縣市與鄉鎮界
